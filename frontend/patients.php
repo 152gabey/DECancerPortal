@@ -165,7 +165,6 @@ include __DIR__ . '/includes/header.php';
   const results = document.getElementById('patient-results');
   const clear   = document.getElementById('clear-filters');
   let timer;            // used to wait a moment after each keypress
-  let requestCount = 0; // used to ignore answers that arrive late
 
   // 2. Build the address for the current search and filters, e.g. patients.php?search=smith&sex=Male
   function searchUrl() {
@@ -176,19 +175,17 @@ include __DIR__ . '/includes/header.php';
   }
 
   // 3. Ask the server for that page in the background, then swap in just the results
-  function loadResults(url) {
-    const thisRequest = ++requestCount;
+    function loadResults(url) {
     results.style.opacity = '0.5';
     fetch(url)
       .then(function (response) { return response.text(); })
       .then(function (html) {
-        if (thisRequest !== requestCount) { return; }   // a newer search has started, ignore this one
         const page = new DOMParser().parseFromString(html, 'text/html');
         results.innerHTML = page.getElementById('patient-results').innerHTML;
         history.replaceState(null, '', url);
       })
       .catch(function () { window.location.href = url; }) // if anything goes wrong, do a normal page load
-      .finally(function () { if (thisRequest === requestCount) { results.style.opacity = '1'; } });
+      .finally(function () { results.style.opacity = '1'; });
   }
 
   // 4. When to search: while typing (after a short pause), when a dropdown changes, or on Enter
