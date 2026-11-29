@@ -547,3 +547,7 @@ main, .main, .col { grid-template-columns: minmax(0, 1fr); }   /* let the single
 }
 /* For uploaded photo: photo fill the round frame without stretching */
 img.avatar { display: block; object-fit: cover; }
+
+/* Trends Page - checkboxes in tidy row */
+.gene-picks { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; margin: 1rem 0; }
+.gene-picks label { display: flex; align-items: center; gap: .4rem; }

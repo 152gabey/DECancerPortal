@@ -3,6 +3,7 @@ $pageTitle = 'Samples';
 $activePage = 'samples';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/audit.php';
 
 date_default_timezone_set('Australia/Sydney');
 
@@ -100,6 +101,9 @@ foreach ($biomarkers as $biomarker) {
     $biomarkersById[(int) $biomarker['Biomarker_ID']] = $biomarker;
 }
 
+// Suggestions for the mutation boxes, taken from what is already in the database
+$geneSuggestions = $db->query('SELECT DISTINCT Mutation_Gene FROM Samples WHERE Mutation_Gene IS NOT NULL ORDER BY Mutation_Gene')->fetchAll(PDO::FETCH_COLUMN);
+$typeSuggestions = $db->query('SELECT DISTINCT Mutation_Type FROM Samples WHERE Mutation_Type IS NOT NULL ORDER BY Mutation_Type')->fetchAll(PDO::FETCH_COLUMN);
 $biomarkerFields = [
     1 => 'afp', 2 => 'angiopoietin_2', 3 => 'axl', 4 => 'ca_125', 5 => 'ca_15_3',
     6 => 'ca19_9', 7 => 'cd44', 8 => 'cea', 9 => 'cyfra_21_1', 10 => 'dkk1',
@@ -146,6 +150,13 @@ $old = [
     'collection_date' => '',
     'sample_type' => 'Plasma',
     'omega_score' => '',
+    'mutation_gene' => '',
+    'mutation_type' => '',
+    'protein_change' => '',
+    'coding_change' => '',
+    'genomic_change' => '',
+    'chromosome' => '',
+    'mutant_allele_frequency' => '',
 ];
 foreach ($biomarkerFields as $field) {
     $old[$field] = '';
@@ -177,7 +188,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         || !is_finite((float) $old['omega_score'])) {
         $errors[] = 'Enter a valid numeric omega score.';
     }
-
+    
+    // Optional mutation details: if any are filled in, the gene is required
+    $mutationLimits = ['mutation_gene' => 30, 'mutation_type' => 50, 'protein_change' => 50,
+                       'coding_change' => 50, 'genomic_change' => 100, 'chromosome' => 5];
+    foreach ($mutationLimits as $field => $limit) {
+        if (mb_strlen($old[$field]) > $limit) {
+            $errors[] = 'Each mutation field must be ' . $limit . ' characters or fewer (' . str_replace('_', ' ', $field) . ').';
+        }
+    }
+    if ($old['mutant_allele_frequency'] !== ''
+        && (!is_numeric($old['mutant_allele_frequency']) || (float) $old['mutant_allele_frequency'] < 0)) {
+        $errors[] = 'Mutant allele frequency must be a number of 0 or more.';
+    }
+    $mutationEntered = false;
+    foreach (['mutation_type', 'protein_change', 'coding_change', 'genomic_change', 'chromosome', 'mutant_allele_frequency'] as $field) {
+        if ($old[$field] !== '') { $mutationEntered = true; }
+    }
+    if ($mutationEntered && $old['mutation_gene'] === '') {
+        $errors[] = 'Enter the mutated gene, or clear the other mutation fields.';
+    }
     $collectionDate = null;
     if ($old['collection_date'] === '') {
         $errors[] = 'Enter a collection date.';
@@ -252,8 +282,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->beginTransaction();
             $insertSample = $db->prepare(
                 'INSERT INTO Samples
-                    (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Omega_Score)
-                 VALUES (?, ?, ?, ?, ?, ?)'
+                    (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Omega_Score, 
+                    Mutation_Gene, Mutation_Type, Protein_Change, Coding_Change, Genomic_Change, Chromosome, Mutant_Allele_Frequency)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $insertSample->execute([
                 $old['sample_code'] !== '' ? $old['sample_code'] : null,
@@ -262,6 +293,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $collectionDate,
                 $old['sample_type'] !== '' ? $old['sample_type'] : null,
                 (float) $old['omega_score'],
+                $old['mutation_gene'] !== '' ? $old['mutation_gene'] : null,
+                $old['mutation_type'] !== '' ? $old['mutation_type'] : null,
+                $old['protein_change'] !== '' ? $old['protein_change'] : null,
+                $old['coding_change'] !== '' ? $old['coding_change'] : null,
+                $old['genomic_change'] !== '' ? $old['genomic_change'] : null,
+                $old['chromosome'] !== '' ? $old['chromosome'] : null,
+                $old['mutant_allele_frequency'] !== '' ? (float) $old['mutant_allele_frequency'] : null,
             ]);
             $sampleId = (int) $db->lastInsertId();
 
@@ -272,6 +310,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insertMeasurement->execute([$sampleId, $biomarkerId, $value]);
             }
             $db->commit();
+            audit_log($db, 'add_sample', 'sample', $sampleId);
             $_SESSION['sample_saved_flash'] = 'Sample saved successfully as Sample_ID ' . $sampleId . '.';
             header('Location: predict.php?sample_id=' . $sampleId);
             exit;
@@ -314,6 +353,27 @@ include __DIR__ . '/includes/header.php';
         <div class="field"><label for="collection_date">Collection date</label><input id="collection_date" name="collection_date" type="date" max="<?= date('Y-m-d') ?>" value="<?= h($old['collection_date']) ?>" required></div>
         <div class="field"><label for="sample_type">Sample type</label><input id="sample_type" name="sample_type" type="text" maxlength="50" value="<?= h($old['sample_type']) ?>" placeholder="Plasma"></div>
         <div class="field"><label for="omega_score">&Omega; score</label><input id="omega_score" name="omega_score" type="number" step="any" value="<?= h($old['omega_score']) ?>" required></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="group-box">
+      <legend>Mutation (optional)</legend>
+      <div class="fields">
+        <div class="field">
+          <label for="mutation_gene">Mutation gene</label>
+          <input id="mutation_gene" name="mutation_gene" type="text" maxlength="30" list="gene-list" value="<?= h($old['mutation_gene']) ?>" placeholder="TP53">
+          <datalist id="gene-list"><?php foreach ($geneSuggestions as $g): ?><option value="<?= h($g) ?>"><?php endforeach; ?></datalist>
+        </div>
+        <div class="field">
+          <label for="mutation_type">Mutation type</label>
+          <input id="mutation_type" name="mutation_type" type="text" maxlength="50" list="type-list" value="<?= h($old['mutation_type']) ?>" placeholder="Missense">
+          <datalist id="type-list"><?php foreach ($typeSuggestions as $t): ?><option value="<?= h($t) ?>"><?php endforeach; ?></datalist>
+        </div>
+        <div class="field"><label for="protein_change">Protein change</label><input id="protein_change" name="protein_change" type="text" maxlength="50" value="<?= h($old['protein_change']) ?>" placeholder="p.R175C"></div>
+        <div class="field"><label for="coding_change">Coding change</label><input id="coding_change" name="coding_change" type="text" maxlength="50" value="<?= h($old['coding_change']) ?>" placeholder="c.523C>T"></div>
+        <div class="field"><label for="genomic_change">Genomic change</label><input id="genomic_change" name="genomic_change" type="text" maxlength="100" value="<?= h($old['genomic_change']) ?>"></div>
+        <div class="field"><label for="chromosome">Chromosome</label><input id="chromosome" name="chromosome" type="text" maxlength="5" value="<?= h($old['chromosome']) ?>" placeholder="17"></div>
+        <div class="field"><label for="mutant_allele_frequency">Mutant allele frequency</label><input id="mutant_allele_frequency" name="mutant_allele_frequency" type="number" step="any" min="0" value="<?= h($old['mutant_allele_frequency']) ?>"></div>
       </div>
     </fieldset>
 
