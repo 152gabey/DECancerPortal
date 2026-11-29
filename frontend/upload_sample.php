@@ -1,8 +1,8 @@
 <?php
 // Upload a tab-delimited text file of protein measurements for one patient.
 // Each row of the file = one blood sample. Everything is saved, or nothing is.
-$pageTitle  = 'Upload sample data';
-$activePage = 'patients';
+$pageTitle  = 'Bulk upload samples';
+$activePage = 'samples';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
 
@@ -202,7 +202,17 @@ include __DIR__ . '/includes/header.php';
       <section class="card">
         <h2>Upload complete</h2>
         <p><?= count($savedIds) ?> sample<?= count($savedIds) === 1 ? '' : 's' ?> saved for <?= h($patient['FirstName'] . ' ' . $patient['LastName']) ?>, each with <?= count($biomarkers) ?> protein values.</p>
-        <p><a class="button" href="patient.php?id=<?= (int) $patientId ?>&amp;sample=<?= (int) end($savedIds) ?>">View the new sample</a></p>
+        <p>Run a prediction for any saved sample:</p>
+        <ul>
+          <?php foreach ($savedIds as $savedId): ?>
+            <li>
+              Sample ID <?= (int) $savedId ?>:
+              <a class="text-link" href="predict.php?sample_id=<?= (int) $savedId ?>">Run prediction</a>
+              &middot;
+              <a class="text-link" href="patient.php?id=<?= (int) $patientId ?>&amp;sample=<?= (int) $savedId ?>">View sample</a>
+            </li>
+          <?php endforeach; ?>
+        </ul>
       </section>
   <?php endif; ?>
 

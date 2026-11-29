@@ -1,5 +1,5 @@
 <?php
-$pageTitle = 'Predict';
+$pageTitle = 'Predictions';
 $activePage = 'predict';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
@@ -10,96 +10,6 @@ date_default_timezone_set('Australia/Sydney');
 function h($value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-}
-
-// Validate a one-sample CSV and return its measurements keyed by Biomarker_ID.
-function parseBiomarkerCsv(array $file, array $biomarkers): array
-{
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        throw new RuntimeException('The uploaded CSV could not be read. Please try again.');
-    }
-    if (($file['size'] ?? 0) > 1024 * 1024) {
-        throw new RuntimeException('The CSV file must be no larger than 1 MB.');
-    }
-    if (!is_uploaded_file($file['tmp_name'] ?? '')) {
-        throw new RuntimeException('The uploaded CSV could not be read. Please try again.');
-    }
-
-    $handle = fopen($file['tmp_name'], 'rb');
-    if ($handle === false) {
-        throw new RuntimeException('The uploaded CSV could not be opened.');
-    }
-
-    try {
-        $headers = fgetcsv($handle, null, ',', '"', '');
-        if ($headers === false) {
-            throw new RuntimeException('The CSV file is empty.');
-        }
-        $headers = array_map(static fn($header): string => trim((string) $header), $headers);
-        if ($headers) {
-            $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
-        }
-
-        // Accept both unit-labelled template headers and older plain-name headers.
-        $headerAliases = [];
-        foreach ($biomarkers as $biomarker) {
-            $name = (string) $biomarker['Name'];
-            $unit = trim((string) $biomarker['Unit']);
-            $headerAliases[$name] = $name;
-            if ($unit !== '') {
-                $headerAliases[$name . ' (' . $unit . ')'] = $name;
-            }
-        }
-        $headers = array_map(
-            static fn($header): string => $headerAliases[$header] ?? $header,
-            $headers
-        );
-
-        $expectedNames = array_column($biomarkers, 'Name');
-        if (count($expectedNames) !== 39
-            || array_map('intval', array_column($biomarkers, 'Biomarker_ID')) !== range(1, 39)) {
-            throw new RuntimeException('The database biomarker list is incomplete or out of order.');
-        }
-        if (count($headers) !== 39
-            || count(array_unique($headers)) !== 39
-            || array_diff($expectedNames, $headers)
-            || array_diff($headers, $expectedNames)) {
-            throw new RuntimeException('The CSV header must contain each of the 39 biomarker names from the template exactly once.');
-        }
-
-        $headerIndexes = array_flip($headers);
-        // Ignore blank rows, but allow only one completed sample row.
-        $row = null;
-        while (($nextRow = fgetcsv($handle, null, ',', '"', '')) !== false) {
-            if (!array_filter($nextRow, static fn($value): bool => trim((string) $value) !== '')) {
-                continue;
-            }
-            if ($row !== null) {
-                throw new RuntimeException('The CSV must contain exactly one non-empty sample row.');
-            }
-            $row = $nextRow;
-        }
-        if ($row === null || count($row) !== 39) {
-            throw new RuntimeException('The CSV must contain one row with a value for every biomarker.');
-        }
-
-        $values = [];
-        foreach ($biomarkers as $biomarker) {
-            $rawValue = trim((string) ($row[$headerIndexes[$biomarker['Name']]] ?? ''));
-            if ($rawValue === '' || !is_numeric($rawValue)) {
-                throw new RuntimeException('Enter a numeric value for every biomarker in the CSV.');
-            }
-            $value = (float) $rawValue;
-            if (!is_finite($value) || $value < 0) {
-                throw new RuntimeException('Biomarker values must be finite numbers greater than or equal to zero.');
-            }
-            $values[(int) $biomarker['Biomarker_ID']] = $value;
-        }
-
-        return $values;
-    } finally {
-        fclose($handle);
-    }
 }
 
 // Send a saved Sample_ID to the model API and return its decoded prediction.
@@ -137,83 +47,19 @@ function requestPrediction(int $sampleId): array
     return $decoded;
 }
 
-// Map stable database biomarker IDs to the corresponding HTML form field names.
-$biomarkerFields = [
-    1 => 'afp',
-    2 => 'angiopoietin_2',
-    3 => 'axl',
-    4 => 'ca_125',
-    5 => 'ca_15_3',
-    6 => 'ca19_9',
-    7 => 'cd44',
-    8 => 'cea',
-    9 => 'cyfra_21_1',
-    10 => 'dkk1',
-    11 => 'endoglin',
-    12 => 'fgf2',
-    13 => 'follistatin',
-    14 => 'galectin_3',
-    15 => 'g_csf',
-    16 => 'gdf15',
-    17 => 'he4',
-    18 => 'hgf',
-    19 => 'il_6',
-    20 => 'il_8',
-    21 => 'kallikrein_6',
-    22 => 'leptin',
-    23 => 'mesothelin',
-    24 => 'midkine',
-    25 => 'myeloperoxidase',
-    26 => 'nse',
-    27 => 'opg',
-    28 => 'opn',
-    29 => 'par',
-    30 => 'prolactin',
-    31 => 'segfr',
-    32 => 'sfas',
-    33 => 'shbg',
-    34 => 'sher2_segfr2_serbb2',
-    35 => 'specam_1',
-    36 => 'tgfa',
-    37 => 'thrombospondin_2',
-    38 => 'timp_1',
-    39 => 'timp_2',
-];
-$biomarkerGroups = [
-    'Cancer antigens' => [1, 4, 5, 6, 8, 9, 17, 21, 23, 26, 30],
-    'Cytokines and growth factors' => [2, 10, 12, 13, 15, 16, 18, 19, 20, 22, 24, 36],
-    'Receptors, adhesion and matrix' => [3, 7, 11, 14, 27, 28, 31, 32, 34, 35, 37, 38, 39],
-    'Other proteins' => [25, 29, 33],
-];
-
-// Load database-backed names and units for the form, CSV template, and feedback choices.
+// Load cancer types for the optional feedback form.
 $db = getDb();
-$biomarkers = $db->query('SELECT Biomarker_ID, Name, Unit FROM Biomarkers ORDER BY Biomarker_ID')->fetchAll();
 $cancerOptions = $db->query(
     'SELECT Cancer_ID, Cancer_Name FROM Cancer_Types ORDER BY Cancer_ID'
 )->fetchAll();
-$biomarkersById = [];
-foreach ($biomarkers as $biomarker) {
-    $biomarkersById[(int) $biomarker['Biomarker_ID']] = $biomarker;
-}
 
-// Build the downloadable template from the same biomarker list used by CSV validation.
-if (isset($_GET['download_template'])) {
-    header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename="biomarker_sample_template.csv"');
-    $output = fopen('php://output', 'wb');
-    $headers = array_map(
-        static function ($biomarker): string {
-            $name = (string) $biomarker['Name'];
-            $unit = trim((string) $biomarker['Unit']);
-            return $unit === '' ? $name : $name . ' (' . $unit . ')';
-        },
-        $biomarkers
+if (($_GET['new'] ?? '') === '1') {
+    unset(
+        $_SESSION['current_prediction'],
+        $_SESSION['prediction_flash'],
+        $_SESSION['sample_saved_flash'],
+        $_SESSION['feedback_flash']
     );
-    fputcsv($output, $headers, ',', '"', '');
-    fputcsv($output, array_fill(0, count($biomarkers), ''), ',', '"', '');
-    fclose($output);
-    exit;
 }
 
 if (empty($_SESSION['csrf'])) {
@@ -221,24 +67,18 @@ if (empty($_SESSION['csrf'])) {
 }
 
 $old = [
-    'patient_id' => '',
-    'sample_code' => '',
-    'collection_date' => '',
-    'sample_type' => 'Plasma',
-    'omega_score' => '',
-    'saved_sample_id' => (string) ($_GET['sample_id'] ?? ''),
+    'sample_id' => ($_GET['new'] ?? '') === '1'
+        ? ''
+        : (is_string($_GET['sample_id'] ?? null) ? trim($_GET['sample_id']) : ''),
     'feedback_type' => '',
     'suggested_cancer_id' => '',
     'feedback_comment' => '',
 ];
-foreach ($biomarkerFields as $field) {
-    $old[$field] = '';
-}
 
-// Restore the latest result and one-time notices after redirects such as prediction or feedback.
+// Restore the latest result and one-time notices after prediction or feedback.
 $errors = [];
-$predictionResult = $_SESSION['prediction_flash'] ?? null;
 $sampleSavedNotice = $_SESSION['sample_saved_flash'] ?? null;
+$predictionResult = $_SESSION['prediction_flash'] ?? null;
 if ($predictionResult !== null) {
     $_SESSION['current_prediction'] = $predictionResult;
 } else {
@@ -267,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
         $errors[] = 'Your session has expired. Please try again.';
     } elseif (($_POST['action'] ?? '') === 'run_saved') {
-        $sampleId = filter_var($old['saved_sample_id'], FILTER_VALIDATE_INT);
+        $sampleId = filter_var($old['sample_id'], FILTER_VALIDATE_INT);
         if ($sampleId === false || $sampleId < 1) {
             $errors[] = 'Enter a valid positive Sample_ID.';
         } else {
@@ -348,136 +188,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
-    } elseif (($_POST['action'] ?? '') === 'save_sample') {
-        // Validate sample metadata and all biomarker values before writing anything.
-        $patientId = filter_var($old['patient_id'], FILTER_VALIDATE_INT);
-        if ($patientId === false || $patientId < 1) {
-            $errors[] = 'Enter a valid existing Patient_ID.';
-        }
-        if (mb_strlen($old['sample_code']) > 30) {
-            $errors[] = 'Sample code must be 30 characters or fewer.';
-        }
-        if (mb_strlen($old['sample_type']) > 50) {
-            $errors[] = 'Sample type must be 50 characters or fewer.';
-        }
-
-        if ($old['omega_score'] === '' || !is_numeric($old['omega_score']) || !is_finite((float) $old['omega_score'])) {
-            $errors[] = 'Enter a valid numeric omega score.';
-        }
-
-        $collectionDate = null;
-        if ($old['collection_date'] === '') {
-            $errors[] = 'Enter a collection date.';
-        } else {
-            $date = DateTimeImmutable::createFromFormat('!Y-m-d', $old['collection_date']);
-            if (!$date || $date->format('Y-m-d') !== $old['collection_date']) {
-                $errors[] = 'Enter a valid collection date.';
-            } elseif ($date > new DateTimeImmutable('today')) {
-                $errors[] = 'Collection date cannot be in the future.';
-            } else {
-                $collectionDate = $old['collection_date'];
-            }
-        }
-
-        $measurements = null;
-        $uploadError = $_FILES['biomarker_file']['error'] ?? UPLOAD_ERR_NO_FILE;
-        if (!$errors && $uploadError !== UPLOAD_ERR_NO_FILE) {
-            try {
-                $measurements = parseBiomarkerCsv($_FILES['biomarker_file'], $biomarkers);
-            } catch (RuntimeException $error) {
-                $errors[] = $error->getMessage();
-            }
-        } elseif (!$errors) {
-            $measurements = [];
-            foreach ($biomarkers as $biomarker) {
-                $biomarkerId = (int) $biomarker['Biomarker_ID'];
-                $field = $biomarkerFields[$biomarkerId] ?? null;
-                if ($field === null || !isset($_POST[$field]) || !is_string($_POST[$field]) || trim($_POST[$field]) === '') {
-                    $errors[] = 'Enter all 39 biomarker values or upload a CSV file.';
-                    break;
-                }
-                $rawValue = trim($_POST[$field]);
-                if (!is_numeric($rawValue)) {
-                    $errors[] = 'Biomarker values must be numeric.';
-                    break;
-                }
-                $value = (float) $rawValue;
-                if (!is_finite($value) || $value < 0) {
-                    $errors[] = 'Biomarker values must be finite numbers greater than or equal to zero.';
-                    break;
-                }
-                $measurements[$biomarkerId] = $value;
-            }
-        }
-
-        if (!$errors) {
-            $patient = $db->prepare(
-                'SELECT p.Date_of_Birth, st.Sex_Name, rt.Race_Name
-                 FROM Patients p
-                 JOIN Sex_Types st ON st.Sex_Type_ID = p.Sex_Type_ID
-                 JOIN Race_Types rt ON rt.Race_Type_ID = p.Race_Type_ID
-                 WHERE p.Patient_ID = ?'
-            );
-            $patient->execute([$patientId]);
-            $patientDetails = $patient->fetch();
-            if (!$patientDetails) {
-                $errors[] = 'That Patient_ID was not found. Find an existing patient in the Patients section.';
-            } elseif ($collectionDate < $patientDetails['Date_of_Birth']) {
-                $errors[] = 'Collection date cannot be before the patient\'s date of birth.';
-            } elseif (!in_array($patientDetails['Sex_Name'], ['Female', 'Male'], true)
-                || !in_array($patientDetails['Race_Name'], [
-                    'Asian', 'Black', 'Black/Hispanic', 'Caucasian',
-                    'Caucasian/Hispanic', 'Hispanic', 'Other', 'Unknown',
-                ], true)) {
-                $errors[] = 'This patient has demographic values that are not supported by the prediction model.';
-            }
-        }
-
-        if (!$errors) {
-            try {
-                // Save the sample and its 39 measurements atomically.
-                $db->beginTransaction();
-                $insertSample = $db->prepare(
-                    'INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Omega_Score)
-                     VALUES (?, ?, ?, ?, ?, ?)'
-                );
-                $insertSample->execute([
-                    $old['sample_code'] !== '' ? $old['sample_code'] : null,
-                    $patientId,
-                    (int) $_SESSION['user_id'],
-                    $collectionDate,
-                    $old['sample_type'] !== '' ? $old['sample_type'] : null,
-                    (float) $old['omega_score'],
-                ]);
-                $sampleId = (int) $db->lastInsertId();
-
-                $insertMeasurement = $db->prepare(
-                    'INSERT INTO Biomarker_Measurements (Sample_ID, Biomarker_ID, Value) VALUES (?, ?, ?)'
-                );
-                foreach ($measurements as $biomarkerId => $value) {
-                    $insertMeasurement->execute([$sampleId, $biomarkerId, $value]);
-                }
-                $db->commit();
-            } catch (PDOException $error) {
-                if ($db->inTransaction()) {
-                    $db->rollBack();
-                }
-                error_log('Sample upload failed: ' . $error->getMessage());
-                $errors[] = $error->getCode() === '23000'
-                    ? 'That sample code is already in use or the submitted records violate a database constraint.'
-                    : 'The sample could not be saved. Check the PHP error log for details.';
-            }
-
-            if (!$errors) {
-                $_SESSION['sample_saved_flash'] = 'Sample saved successfully as Sample_ID ' . $sampleId
-                    . '. Its ID has been entered in the prediction form.';
-                header('Location: predict.php?sample_id=' . $sampleId);
-                exit;
-            }
-        }
     } else {
-        $errors[] = 'Choose a valid sample action and try again.';
+        $errors[] = 'Choose a valid prediction action and try again.';
     }
+}
+
+$selectedSample = null;
+$selectedSampleId = filter_var($old['sample_id'], FILTER_VALIDATE_INT);
+if ($selectedSampleId !== false && $selectedSampleId > 0) {
+    $sampleQuery = $db->prepare(
+        'SELECT s.Sample_ID, s.Sample_Code, s.Collection_Date, p.Patient_ID,
+                p.FirstName, p.LastName, COUNT(m.Biomarker_ID) AS Biomarker_Count
+         FROM Samples s
+         JOIN Patients p ON p.Patient_ID = s.Patient_ID
+         LEFT JOIN Biomarker_Measurements m ON m.Sample_ID = s.Sample_ID
+         WHERE s.Sample_ID = ?
+         GROUP BY s.Sample_ID, s.Sample_Code, s.Collection_Date, p.Patient_ID,
+                  p.FirstName, p.LastName'
+    );
+    $sampleQuery->execute([$selectedSampleId]);
+    $selectedSample = $sampleQuery->fetch();
 }
 
 $feedbackSubmitted = false;
@@ -503,97 +233,49 @@ if ($predictionResult !== null) {
 
 include __DIR__ . '/includes/header.php';
 ?>
-<!-- Sample entry stays on the left; prediction, result, and feedback stay on the right. -->
-<div class="predict">
-  <section class="card form">
-    <h2>Save a sample</h2>
-    <p class="muted-text">Enter biomarker values manually or upload a CSV, then save the sample. Saving does not run a prediction.</p>
+<section class="card form">
+  <h2>Run a prediction</h2>
+  <p class="muted-text">Predictions use samples that have already been saved. Add a new sample on the <a class="text-link" href="samples.php">Samples page</a> first.</p>
 
-    <?php if ($errors && !in_array($_POST['action'] ?? '', ['run_saved', 'submit_feedback'], true)): ?>
-      <div class="alert" role="alert">
-        <?php foreach ($errors as $error): ?><div><?= h($error) ?></div><?php endforeach; ?>
+  <?php if ($sampleSavedNotice !== null): ?>
+    <p class="note" role="status"><?= h($sampleSavedNotice) ?> Review the sample below, then run the prediction.</p>
+  <?php endif; ?>
+  <?php if ($errors && ($_POST['action'] ?? '') === 'run_saved'): ?>
+    <div class="alert" role="alert">
+      <?php foreach ($errors as $error): ?><div><?= h($error) ?></div><?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+
+  <form class="prediction-form" action="predict.php" method="post">
+    <input type="hidden" name="csrf" value="<?= h($_SESSION['csrf']) ?>">
+    <input type="hidden" name="action" value="run_saved">
+    <div class="fields prediction-sample-fields">
+      <div class="field">
+        <label for="sample_id">Database Sample_ID</label>
+        <input id="sample_id" name="sample_id" type="number" min="1" step="1" value="<?= h($old['sample_id']) ?>" required>
+        <small>Open a patient record and use the Predict link beside a sample to fill this in automatically.</small>
       </div>
+    </div>
+    <?php if ($old['sample_id'] !== '' && !$selectedSample && $selectedSampleId !== false): ?>
+      <p class="muted-text">No saved sample was found with this Sample_ID.</p>
+    <?php elseif ($selectedSample): ?>
+      <dl class="dl">
+        <div><dt>Patient</dt><dd><a class="text-link" href="patient.php?id=<?= (int) $selectedSample['Patient_ID'] ?>"><?= h($selectedSample['FirstName'] . ' ' . $selectedSample['LastName']) ?></a></dd></div>
+        <div><dt>Sample code</dt><dd><?= h($selectedSample['Sample_Code'] ?? '–') ?></dd></div>
+        <div><dt>Collection date</dt><dd><?= h($selectedSample['Collection_Date']) ?></dd></div>
+        <div><dt>Biomarker values</dt><dd><?= (int) $selectedSample['Biomarker_Count'] ?> / 39</dd></div>
+      </dl>
     <?php endif; ?>
-    <?php if ($sampleSavedNotice !== null): ?>
-      <p class="note" role="status"><?= h($sampleSavedNotice) ?> Select <strong>Run prediction</strong> on the right when ready.</p>
-    <?php endif; ?>
-
-    <form action="predict.php" method="post" enctype="multipart/form-data">
-      <input type="hidden" name="csrf" value="<?= h($_SESSION['csrf']) ?>">
-      <input type="hidden" name="action" value="save_sample">
-      <input type="hidden" name="MAX_FILE_SIZE" value="1048576">
-      <fieldset class="group-box">
-        <legend>Patient and sample details</legend>
-        <div class="fields">
-          <div class="field">
-            <label for="patient_id">Existing Patient_ID</label>
-            <input id="patient_id" name="patient_id" type="number" min="1" step="1" value="<?= h($old['patient_id']) ?>" required>
-            <small>Look up the patient in <a href="patients.php">Patients</a>. Sex and race are read from their record.</small>
-          </div>
-          <div class="field"><label for="sample_code">Sample code (optional)</label><input id="sample_code" name="sample_code" type="text" maxlength="30" value="<?= h($old['sample_code']) ?>"><small>Leave blank if there is no external code. The generated Sample_ID is used for prediction.</small></div>
-          <div class="field"><label for="collection_date">Collection date</label><input id="collection_date" name="collection_date" type="date" max="<?= date('Y-m-d') ?>" value="<?= h($old['collection_date']) ?>" required></div>
-          <div class="field"><label for="sample_type">Sample type</label><input id="sample_type" name="sample_type" type="text" maxlength="50" value="<?= h($old['sample_type']) ?>" placeholder="Plasma"></div>
-          <div class="field"><label for="omega_score">&Omega; score</label><input id="omega_score" name="omega_score" type="number" step="any" value="<?= h($old['omega_score']) ?>" required></div>
-        </div>
-      </fieldset>
-
-      <div class="upload">
-        <div>
-          <strong>Optional CSV import</strong>
-          <small>Upload one row with a header for each of the 39 biomarkers; units are shown in the headers.</small>
-          <a class="text-link" href="predict.php?download_template=1">Download CSV template</a>
-        </div>
-        <input type="file" name="biomarker_file" accept=".csv,text/csv" aria-label="Upload biomarker CSV">
-      </div>
-
-      <h2 class="form-title">Blood protein biomarkers</h2>
-      <?php foreach ($biomarkerGroups as $groupName => $biomarkerIds): ?>
-        <details class="group" open>
-          <summary><?= h($groupName) ?><small><?= count($biomarkerIds) ?> proteins</small></summary>
-          <div class="fields">
-            <?php foreach ($biomarkerIds as $biomarkerId):
-                $biomarker = $biomarkersById[$biomarkerId];
-                $field = $biomarkerFields[$biomarkerId];
-            ?>
-              <div class="field">
-                <label for="<?= h($field) ?>"><?= h($biomarker['Name']) ?></label>
-                <div class="input-unit">
-                  <input id="<?= h($field) ?>" name="<?= h($field) ?>" type="number" step="any" min="0" inputmode="decimal" value="<?= h($old[$field]) ?>">
-                  <span><?= h($biomarker['Unit']) ?></span>
-                </div>
-              </div>
-            <?php endforeach; ?>
-          </div>
-        </details>
-      <?php endforeach; ?>
-
-      <div class="form-actions">
-        <button class="button" type="submit">Save sample</button>
-        <button class="button ghost" type="reset">Clear form</button>
-      </div>
-    </form>
-  </section>
-
-  <div class="predict-side">
-    <section class="card form">
-      <h2>Predict an already saved sample</h2>
-      <p class="muted-text">Enter a database Sample_ID, then run the saved sample through the model.</p>
-      <?php if ($errors && ($_POST['action'] ?? '') === 'run_saved'): ?>
-        <div class="alert" role="alert">
-          <?php foreach ($errors as $error): ?><div><?= h($error) ?></div><?php endforeach; ?>
-        </div>
+    <div class="form-actions">
+      <?php if ($selectedSample): ?>
+        <a class="button ghost" href="predict.php?new=1">Make a new prediction</a>
       <?php endif; ?>
-      <form action="predict.php" method="post">
-        <input type="hidden" name="csrf" value="<?= h($_SESSION['csrf']) ?>">
-        <input type="hidden" name="action" value="run_saved">
-        <div class="fields">
-          <div class="field"><label for="saved_sample_id">Database Sample_ID</label><input id="saved_sample_id" name="saved_sample_id" type="number" min="1" step="1" value="<?= h($old['saved_sample_id']) ?>" required></div>
-        </div>
-        <div class="form-actions"><button class="button" type="submit">Run prediction</button></div>
-      </form>
-    </section>
+      <button class="button" type="submit">Run prediction</button>
+    </div>
+  </form>
+</section>
 
-    <?php if ($predictionResult !== null): ?>
+  <?php if ($predictionResult !== null): ?>
       <section class="card results" aria-live="polite">
         <div class="card-head"><h2>Prediction result</h2><span class="badge">Sample <?= (int) $predictionResult['sample_id'] ?></span></div>
         <?php if ($predictionPatientId !== null): ?>
@@ -659,9 +341,7 @@ include __DIR__ . '/includes/header.php';
         <?php endif; ?>
       </div>
       </section>
-    <?php endif; ?>
-  </div>
+  <?php endif; ?>
 
-  <p class="note">Model scores are for research demonstration only and are not a clinical diagnosis.</p>
-</div>
+<p class="note">Model scores are for research demonstration only and are not a clinical diagnosis.</p>
 <?php include __DIR__ . '/includes/footer.php'; ?>

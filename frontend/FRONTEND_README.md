@@ -45,9 +45,10 @@ These are throwaway passwords for local test copies of the database. Don't reuse
 | **Login** (`login.php`) | Checks the username and password against the `Users` table. Wrong details and disallowed roles get the same error. | Real |
 | **Dashboard** (`index.php`) | Four count tiles, a bar chart of one protein's average level per cancer type (pick a protein and press *Show*), recent predictions, prediction results, recent patients, and (researchers and admins) top influence. | Real. Prediction tables will say "No predictions have been run yet" until predictions exist. |
 | **Patients** (`patients.php`) | Search by name or ID, filter by cancer type, stage and sex, 15 per page. | Real |
-| **Patient detail** (`patient.php?id=...`) | Profile, latest diagnosis, latest prediction, all samples (select a sample ID to switch), and all 39 biomarkers compared with the cancer-free average. Sample ID is shown separately from the optional sample code. Includes a tab-delimited bulk sample upload; each row needs a collection date and all 39 biomarker values. Age at collection is derived from date of birth and collection date. | Real |
+| **Patient detail** (`patient.php?id=...`) | Profile, latest diagnosis, latest prediction, all samples (select a sample ID to switch), and all 39 biomarkers compared with the cancer-free average. Each saved sample has a direct prediction link. | Real |
 | **Add a patient** (`add_patient.php`) | Creates a new patient record, then opens their page. Try leaving fields empty to see the checks. | Real. It writes to your local database. |
-| **Predict** (`predict.php`) | Enter or import one sample's 39 biomarker measurements for an existing patient, provide its required collection date, and optionally provide an external sample code. Age at collection is calculated from the patient's date of birth and the collection date. Save the sample first, then enter its generated `Sample_ID` in the separate prediction form. Results, a link to the patient's details for that sample, and prediction feedback appear beside the saved-sample form. CSV template headers include units. | Real. Requires the FastAPI service and configured model files. |
+| **Samples** (`samples.php`) | Save one sample by entering its 39 biomarkers or uploading a single-row CSV. Saving creates a database `Sample_ID` and opens Predictions with that ID selected. | Real |
+| **Predictions** (`predict.php`) | Run the FastAPI model on an already saved sample by entering its `Sample_ID` or using a direct link from a patient or upload result. Review scores, see the patient's sample details, and submit feedback. | Real. Requires the FastAPI service and configured model files. |
 | **Biomarkers** (`biomarkers.php`) | Search the 39 proteins and compare average levels by diagnosis. Purple shading marks cancer averages more than 1.5 times the cancer-free average; select a protein to chart it on the dashboard. | Real |
 | **Trends** (`trends.php`) (researchers and admins) | Reserved for trends over time and between cancer types. Oncologists do not have access. | Placeholder |
 | **Model performance** (`model.php`) | Select a cancer model to view its test-set ROC curve, confusion matrix, AUC, precision, recall, accuracy and F1 score, with a comparison table for all models. Training-set metrics are not shown. | Precomputed test results and figures |
@@ -70,11 +71,11 @@ These are throwaway passwords for local test copies of the database. Don't reuse
 
 ### Save a sample, run a prediction, and give feedback
 
-1. Open **Predict** and select an existing patient.
+1. Open **Samples** and enter an existing patient's ID.
 2. Enter the required collection date and omega score, and the 39 biomarker measurements. The optional sample code is an external identifier; the database-generated `Sample_ID` is what the prediction service uses.
-3. Alternatively, download the CSV template and upload one sample row. Keep all 39 biomarker headers, include one numeric value per header, and do not add a second non-empty sample row. The upload limit is 1 MB.
-4. Choose **Save sample**. Note the generated `Sample_ID`.
-5. In the separate **Run prediction** form, enter that ID and submit. Review the saved prediction and its link back to the patient's sample.
+3. Or download the single-sample CSV template and upload one row of measurements. To import multiple samples for one patient, open that patient's page and choose **Bulk TSV upload**.
+4. Choose **Save sample**. The portal creates a `Sample_ID` and opens **Predictions** with that ID filled in. You can also start a prediction from the sample's **Predict** link on the patient's page or after a bulk upload.
+5. Confirm the sample details, then choose **Run prediction**. Review the scores and patient/sample link.
 6. Submit one feedback response for the prediction: **Correct**, **Incorrect**, or **Unsure**. A suggested cancer type and a comment of up to 2,000 characters are optional.
 
 Feedback is limited to one response per signed-in user for each prediction.
@@ -98,7 +99,7 @@ saved with **Other** can be recorded but cannot be used for a prediction.
 | Problem | Check |
 |---|---|
 | Login is rejected | Confirm the SQL data import completed and use one of the local test accounts above. |
-| A patient or sample is not found | Check the generated patient ID or `Sample_ID`; the optional sample code is not the prediction ID. |
+| A patient or sample is not found | Check the generated patient ID or `Sample_ID`; the optional sample code is not the prediction ID. Use the **Predict** link beside the sample to avoid entering the ID manually. |
 | The sample cannot be saved | Check that the patient exists, the collection date is valid, and all required biomarker fields contain numeric, non-negative values. |
 | Prediction cannot run | Start FastAPI and check `/api/health` and `/api/health/database`. Confirm the model files exist under the configured `MODEL_PATH`. |
 | The API reports invalid sample data | Check that all 39 measurements were saved and that the patient's race and sex values are supported by the model. |
@@ -106,7 +107,7 @@ saved with **Other** can be recorded but cannot be used for a prediction.
 
 ## 6. Known limitations
 
-- The Predict page's CSV import requires exactly one sample row and one column per biomarker, using the downloadable template's headers. Each header includes the protein's unit; enter numeric values in those units. The same measurements can instead be entered in the form.
+- The Samples page's CSV import requires exactly one sample row and one column per biomarker, using the downloadable template's headers. Each header includes the protein's unit; enter numeric values in those units. The same measurements can instead be entered in the form. Patient-page bulk TSV upload is limited to 200 rows per request.
 - Model performance shows precomputed test-set results; training-set metrics are not available on the page.
 - There is no JavaScript or AJAX yet. The dashboard dropdown reloads the page.
 - There is no way to add a diagnosis from the website yet.

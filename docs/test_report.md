@@ -11,9 +11,10 @@
 | Anonymous access and login | Protected pages redirect to login; valid users reach the dashboard; invalid password shows a generic error | Verified over local HTTP | Pass |
 | Role access | Researchers see Trends and Top influence; oncologists cannot access Trends | Verified researcher dashboard features and oncologist HTTP 403 restriction | Pass |
 | Patient form | Invalid required fields do not write a row; valid fields create and open a patient | Both cases passed; temporary patient was removed and seed count restored | Pass |
-| Sample form and prediction | Invalid missing biomarker is rejected; a valid sample saves 39 measurements, runs all models, and renders results | End-to-end PHP → FastAPI → MySQL/model test passed; 9 model outputs and 8 cancer-specific scores were produced | Pass |
+| Separate Samples and Predictions pages | Sample entry redirects with generated `Sample_ID`; Predictions shows the selected sample before running it | Manual and CSV sample entries opened Predictions with the ID prefilled; prediction rendered results for that ID | Pass |
+| Bulk TSV upload | Save multiple samples and provide a prediction link for each generated ID | Two-row TSV upload produced two direct prediction links; test rows were removed | Pass |
 | Prediction feedback | Feedback is saved for the prediction | One feedback record was verified, then removed with the temporary prediction | Pass |
-| PHP syntax | All frontend PHP files parse | All 17 PHP files passed `php -l` | Pass |
+| PHP syntax | All frontend PHP files parse | All 18 PHP files passed `php -l` | Pass |
 | Patch whitespace | No whitespace errors | `git diff --check` completed successfully | Pass |
 
 The automated Python tests are handler-level tests: prediction and database

@@ -237,6 +237,11 @@ select, .field input[type="text"], .field input[type="number"], .field select, .
 .upload input[type="file"] { font: inherit; font-size: .85rem; max-width: 100%; }
 .form-actions { display: flex; gap: .75rem; }
 .predict .form-actions { margin-top: .5rem; }
+.prediction-form { display: grid; gap: 1rem; }
+.prediction-sample-fields { grid-template-columns: minmax(0, 1fr); }
+.prediction-sample-fields .field input[type="number"] { width: 75%; }
+.prediction-sample-fields .field small { display: block; width: 100%; line-height: 1.5; margin-top: .4rem; }
+.prediction-form .form-actions { margin-top: .5rem; }
 button.button { border: 0; cursor: pointer; font-family: inherit; }
 .button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
 .button.ghost:hover { background: var(--ink); color: #fff; }
