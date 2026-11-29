@@ -311,16 +311,22 @@ include __DIR__ . '/includes/header.php';
       <?php if ($predictionPatientId !== null): ?>
         <p class="meta"><a class="text-link" href="patient.php?id=<?= $predictionPatientId ?>&amp;sample=<?= (int) $predictionResult['sample_id'] ?>">View patient and input details</a></p>
       <?php endif; ?>
-      <div class="result-top">
-        <div class="result-summary-primary">
-          <small>Pan-cancer probability</small>
-          <strong class="big"><?= number_format((float) $predictionResult['pancancer_probability'], 3) ?></strong>
-          <span class="pill <?= $predictionResult['highest_result'] === 'cancer' ? 'high' : 'low' ?>"><?= h(ucfirst((string) $predictionResult['highest_result'])) ?></span>
+      <div class="prediction-callout">
+        <div class="prediction-callout-copy">
+          <span class="prediction-step">MODEL CLASSIFICATION</span>
+          <small>Based on the highest score among the pan-cancer and cancer-specific models.</small>
         </div>
-        <div class="result-summary-secondary">
-          <small>Highest cancer-specific score</small>
-          <strong><?= h((string) $predictionResult['highest_cancer_type']) ?></strong>
-          <span><?= number_format((float) $predictionResult['highest_probability'] * 100, 1) ?>%</span>
+        <span class="pill <?= $predictionResult['highest_result'] === 'cancer' ? 'high' : 'low' ?>"><?= h(ucfirst((string) $predictionResult['highest_result'])) ?></span>
+      </div>
+      <div class="result-top">
+        <div class="result-score-card">
+          <small>Pan-cancer model score</small>
+          <strong><?= number_format((float) $predictionResult['pancancer_probability'] * 100, 1) ?>%</strong>
+        </div>
+        <div class="result-score-card">
+          <small>Highest cancer-specific model score</small>
+          <strong><?= number_format((float) $predictionResult['highest_probability'] * 100, 1) ?>%</strong>
+          <span><?= h((string) $predictionResult['highest_cancer_type']) ?></span>
         </div>
       </div>
       <h3>Likelihood by cancer type</h3>

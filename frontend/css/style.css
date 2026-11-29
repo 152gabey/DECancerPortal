@@ -270,13 +270,15 @@ button.button { border: 0; cursor: pointer; font-family: inherit; }
 .results { position: sticky; top: 24px; }
 .results.prediction-results { position: static; }
 .results h3 { font-size: .9rem; margin: 1.25rem 0 .6rem; }
-.result-top { display: flex; justify-content: space-between; gap: 1rem; margin-top: 1rem; background: #fff; border-radius: 18px; padding: .9rem 1.1rem; }
-.result-top > div { flex: 1; min-width: 0; padding: .7rem; border-radius: 14px; }
-.result-summary-primary { background: var(--panel); }
-.result-summary-secondary { display: grid; align-content: center; gap: .2rem; }
-.result-summary-secondary > span { color: var(--accent); font-size: 1.1rem; font-weight: 700; }
-.result-top small { display: block; color: var(--muted); font-size: .75rem; margin-bottom: .2rem; }
-.result-top strong { font-size: 1.1rem; }
+.result-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
+.result-score-card { display: grid; align-content: center; gap: .35rem; min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.result-score-card > strong { font-size: 1.5rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.result-score-card > span { color: var(--muted); font-size: .8rem; }
+.result-score-card small { color: var(--muted); font-size: .75rem; }
+.prediction-callout { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.prediction-callout-copy { display: grid; gap: .2rem; }
+.prediction-callout small { color: var(--muted); font-size: .75rem; line-height: 1.4; }
+.prediction-callout .pill { flex: none; }
 .bar-row.wide { grid-template-columns: 112px 1fr 40px; }
 .bar-row.top .bar-label { font-weight: 700; }
 .bar-fill.muted { background: #C9C6DD; }
@@ -293,7 +295,7 @@ button.button { border: 0; cursor: pointer; font-family: inherit; }
   .prediction-intro-aside { flex-basis: auto; width: 100%; }
 }
 @media (max-width: 520px) {
-  .result-top { flex-direction: column; }
+  .result-top { grid-template-columns: minmax(0, 1fr); }
   .prediction-form-card .form-actions { flex-wrap: wrap; }
 }
 
