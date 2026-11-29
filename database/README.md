@@ -2,6 +2,10 @@
 
 This directory contains MySQL initialization and data import scripts for the DECancer Portal.
 
+## Entity-Relationship Diagram
+
+![Entity-relationship diagram for the DECancer Portal database](images/er_diagram_database.png)
+
 ## Files
 
 ### 00_init_database_v1.sql
@@ -25,13 +29,6 @@ This directory contains MySQL initialization and data import scripts for the DEC
   - `Prediction_Scores` - Cancer-specific prediction scores
   - `Prediction_Feedback` - User feedback on predictions
 
-**Key Changes (v1 Update):**
-- Added `Sex_Types` and `Race_Types` lookup tables for data normalization
-- Patients table now uses `Sex_Type_ID` and `Race_Type_ID` foreign keys instead of direct columns
-- Pre-populated sex and race lookup tables with values from the CSV data:
-  - **Sex:** Female, Male
-  - **Race:** Asian, Black, Black/Hispanic, Caucasian, Caucasian/Hispanic, Hispanic, Other, Unknown
-
 **Foreign Key Relationships:**
 - `Patients.Sex_Type_ID` → `Sex_Types.Sex_Type_ID` (required)
 - `Patients.Race_Type_ID` → `Race_Types.Race_Type_ID` (required)
@@ -54,16 +51,15 @@ the audit record if the username later changes or the user account is deleted.
 The table contains no change details and remains empty until application code
 writes audit events.
 
-**Run first:** Yes, before any data import
-
 ### 01_data_import_v1.sql
 **Purpose:** Populates the database with test data
 
 **Data included:**
 - Cancer types (Normal, Breast, Colorectum, Esophagus, Liver, Lung, Ovary, Pancreas, Stomach)
 - Biomarkers (39 blood biomarkers from the CancerSEEK panel)
-- ~500 synthetic patients with realistic demographics
-- ~1800 biosamples with mutation data
+- 1,803 synthetic patients with realistic demographics
+- 1,803 biosamples with mutation data
+- 14 of the 1,817 records in `cancerseek_data/table6.csv` were omitted (13 Normal and one Breast) as each omitted row has at least one missing protein biomarker value.
 - Diagnoses linked to patients, samples, and cancer types
 - Biomarker measurements (39 values per sample)
 
@@ -86,64 +82,6 @@ writes audit events.
 
 **Warning:** The script deletes all existing rows from `Prediction_Scores` and `Predictions` before importing its demo data. Deleting predictions also cascades to their `Prediction_Feedback` records. Run it only on a demo/test database if you are okay losing those records.
 
-### migrations/01_add_race_sex_types_v1.sql
-**Purpose:** Migration script for existing databases
-
-**What it does:**
-- Creates `Sex_Types` and `Race_Types` lookup tables
-- Migrates existing Patients table data to use foreign keys
-- Maintains backward compatibility with existing data
-- Adds foreign key constraints after data migration
-
-**Run:** Only if you have an existing database that needs to be updated. Skip if using `00_init_database_v1.sql` for a fresh installation.
-
-The fresh-install import maps the source's zero-based sex and race codes to the
-one-based IDs in `Sex_Types` and `Race_Types`, and inserts patients using
-`Sex_Type_ID` and `Race_Type_ID`.
-
-**Migration Steps:**
-1. Run this script on an existing database
-2. Verify data integrity with test queries
-3. Optionally drop old Sex and Race columns after confirming migration success
-
-### migrations/02_split_sample_mutation_details.sql
-**Purpose:** Adds `Protein_Change`, `Coding_Change`, and `Genomic_Change` to `Samples` and backfills them from the old `Mutation_Detail` values. It preserves the legacy columns during this first migration phase so the copied values can be reviewed before they are dropped in a follow-up migration.
-
-**Run:** Once, on a database that still has the previous `Samples` schema. Back up the database first, then verify the final review query returns no rows.
-
-After that verification, run `migrations/03_drop_legacy_mutation_columns.sql` to remove `Mutation_Detail`, `Position`, and their old index.
-
-### migrations/04_drop_model_feature_name.sql
-Removes the generated `Biomarkers.Model_Feature_Name` column after the CLI and SQL examples have been updated. Run once on a database that still has the column.
-
-### migrations/05_simplify_predictions.sql
-Removes the undefined `Predictions.Missing_Cancer_Score` and `Predictions.User_ID` fields, including the user foreign key. Run once on a database that still has both columns, after backing it up.
-
-### migrations/06_remove_seed_admin_and_patient_accounts.sql
-Shows sample-uploader and feedback reference counts, then removes the seeded `admin` and `patient1` accounts. Review the counts first; preserve or reassign any referenced records rather than deleting account history.
-
-### migrations/07_remove_patient_user_link.sql
-Drops `Users.Patient_ID` and removes `patient` from the `Users.Role` enum. Run only after migration 06 succeeds and no patient-role accounts remain. Patient clinical records are retained.
-
-### migrations/08_remove_user_activity_fields.sql
-Drops the unused account activity fields. Run once on an existing database that still has them.
-
-### migrations/09_make_sample_code_optional.sql
-Allows `Samples.Sample_Code` to be `NULL` when no external sample code is available. The generated `Sample_ID` remains the identifier used to run predictions; existing sample codes and the unique constraint are preserved. Run once on an existing database after backing it up.
-
-### migrations/10_enforce_diagnosis_sample_patient_match.sql
-Ensures a diagnosis can reference only a sample belonging to the same patient. Before running the migration, execute its preflight `SELECT` and confirm it returns no rows; resolve any existing mismatches first. The migration replaces the single-column sample foreign key with a composite foreign key and restricts deletion of samples referenced by diagnoses.
-
-### migrations/11_create_audit_log_table.sql
-Creates `Audit_Log` for existing databases after the prior applicable migrations have been applied. It adds the same audit table defined in `00_init_database_v1.sql`; it does not add PHP event logging by itself.
-
-### migrations/12_calculate_age_from_collection_date.sql
-Makes `Samples.Collection_Date` required and removes the stored `Age_At_Collection` column. Run its preflight query first; correct any missing dates, dates before birth, or stored-age mismatches before applying the `ALTER TABLE`.
-
-### migrations/13_normalize_diagnosis_sample_links.sql
-Creates `Diagnosis_Samples` for many-to-many diagnosis/sample links, copies existing non-null diagnosis sample references, then removes `Diagnosis.Sample_ID` and its composite foreign key. It adds a single-column `Samples.Patient_ID` index so the patient foreign key remains supported after dropping the old composite index. Run its preflight query separately first and resolve any patient/sample mismatches. The migration adds triggers to enforce same-patient ownership for new or changed links.
-Back up the database before applying this migration.
-
 ## Setup Instructions
 
 ### Using SQLTools (Recommended in VS Code)
@@ -158,21 +96,23 @@ Back up the database before applying this migration.
 
 ### Using Command Line
 
+Run these commands from the repository root:
+
 ```bash
 # Initialize schema
-mysql -h 127.0.0.1 -u root -p < 00_init_database_v1.sql
+mysql -h 127.0.0.1 -u root -p < database/00_init_database_v1.sql
 
 # Import data
-mysql -h 127.0.0.1 -u root -p decancer_portal < 01_data_import_v1.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/01_data_import_v1.sql
 
 # Run test queries
-mysql -h 127.0.0.1 -u root -p decancer_portal < 02_test_data_v1.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/02_test_data_v1.sql
 ```
 
 To load the optional demo predictions after the sample data:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p decancer_portal < 03_import_predictions.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/03_import_predictions.sql
 ```
 
 This replaces existing predictions and cascades deletion of their prediction
@@ -183,13 +123,13 @@ scores and feedback. Do not run it if those records need to be preserved.
 If you have an existing database with the old `Sex` and `Race` columns, run the migration script:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/01_add_race_sex_types_v1.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/migrations/01_add_race_sex_types_v1.sql
 ```
 
 For a database that has already been updated through migration 09, run the preflight query at the top of migration 10 separately and confirm it returns no rows. Then apply the migration:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/10_enforce_diagnosis_sample_patient_match.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/migrations/10_enforce_diagnosis_sample_patient_match.sql
 ```
 
 Deleting a sample linked to a diagnosis is now blocked. Remove or update the diagnosis's sample reference before deleting that sample.
@@ -197,7 +137,7 @@ Deleting a sample linked to a diagnosis is now blocked. Remove or update the dia
 After applying the prior applicable migrations through 10, create the audit table on an existing database with:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/11_create_audit_log_table.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/migrations/11_create_audit_log_table.sql
 ```
 
 The table stores audit events only after the application is updated to insert them.
@@ -205,21 +145,22 @@ The table stores audit events only after the application is updated to insert th
 After applying the prior applicable migrations through 11, run the preflight query in migration 12 separately. If it returns no rows, apply the migration:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/12_calculate_age_from_collection_date.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/migrations/12_calculate_age_from_collection_date.sql
 ```
 
 After migration 12, run the preflight query in migration 13 separately. If it
 returns no rows, apply the migration:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/13_normalize_diagnosis_sample_links.sql
+mysql -h 127.0.0.1 -u root -p decancer_portal < database/migrations/13_normalize_diagnosis_sample_links.sql
 ```
 
 ## Data Characteristics
 
 - **Synthetic Data:** All patient names, photos, dates of birth, and countries are synthetically generated
-- **CancerSEEK Biomarkers:** Blood biomarker panel from Johns Hopkins CancerSEEK study
-- **Sample Size:** ~500 patients with ~1800 samples in total
+- **CancerSEEK source cohort:** Cohen et al. reported blood protein and DNA-based measurements from 1,005 patients with breast, colorectal, esophageal, liver, lung, ovarian, pancreatic, or gastric cancer, alongside 812 cancer-free controls (1,817 individuals total). The cohort supports evaluating both cancer detection and cancer-type localization.
+- **Citation:** Cohen, J.D., et al. (2018). “Detection and localization of surgically resectable cancers with a multi-analyte blood test.” *Science*, 359(6378), 926–930. [https://doi.org/10.1126/science.aar3247](https://doi.org/10.1126/science.aar3247)
+- **Sample Size:** 1,803 synthetic patients and 1,803 biosamples
 - **Coverage:** 8 cancer types plus healthy controls
 - **Mutations:** Mutation data comes from the CancerSEEK dataset used for this project, where each sample has at most one recorded mutation; mutation attributes are therefore stored on `Samples`. If future data allows multiple mutations per sample, store them in a separate `Sample_Mutations` table with one row per mutation.
 - **Categorical Values:** Normalized sex and race values using lookup tables
@@ -240,4 +181,76 @@ The backend uses static OrdinalEncoders for consistent categorical encoding:
 - Sex and race are encoded using fixed categories from the CSV data
 - Encoders handle unknown values by mapping them to -1 (indicating "Other")
 - This ensures consistent encoding across model training and inference pipelines
+
+## Migration Reference
+
+### migrations/01_add_race_sex_types_v1.sql
+**Purpose:** Updates an existing database to normalize sex and race values.
+
+**What it does:**
+- Creates `Sex_Types` and `Race_Types` lookup tables
+- Migrates existing patient data to use foreign keys
+- Adds foreign key constraints after migrating the data
+
+Skip this migration for a fresh installation using `00_init_database_v1.sql`.
+The fresh-install import maps the source's zero-based sex and race codes to
+one-based IDs in the lookup tables.
+
+### migrations/02_split_sample_mutation_details.sql
+Adds `Protein_Change`, `Coding_Change`, and `Genomic_Change` to `Samples` and
+backfills them from `Mutation_Detail`. It keeps the legacy columns for review.
+Back up the database and verify the migration's final review query returns no
+rows before continuing.
+
+### migrations/03_drop_legacy_mutation_columns.sql
+Removes `Mutation_Detail`, `Position`, and their old index after the values
+copied by migration 02 have been verified.
+
+### migrations/04_drop_model_feature_name.sql
+Removes the generated `Biomarkers.Model_Feature_Name` column after the CLI and
+SQL examples have been updated. Run only on a database that still has it.
+
+### migrations/05_simplify_predictions.sql
+Removes `Predictions.Missing_Cancer_Score` and `Predictions.User_ID`, including
+the user foreign key. Run only if those columns exist, after backing up.
+
+### migrations/06_remove_seed_admin_and_patient_accounts.sql
+Shows sample-uploader and feedback reference counts, then removes the seeded
+`admin` and `patient1` accounts. Review the counts first; preserve or reassign
+referenced records rather than deleting account history.
+
+### migrations/07_remove_patient_user_link.sql
+Drops `Users.Patient_ID` and removes `patient` from the `Users.Role` enum. Run
+only after migration 06 succeeds and no patient-role accounts remain. Patient
+clinical records are retained.
+
+### migrations/08_remove_user_activity_fields.sql
+Drops the unused account activity fields. Run only on an existing database
+that still has them.
+
+### migrations/09_make_sample_code_optional.sql
+Allows `Samples.Sample_Code` to be `NULL` when no external sample code is
+available. Existing sample codes and the unique constraint are preserved.
+
+### migrations/10_enforce_diagnosis_sample_patient_match.sql
+Ensures a diagnosis can reference only a sample belonging to the same patient.
+Run its preflight query first and resolve any mismatches; the migration
+replaces the sample foreign key with a composite foreign key and restricts
+deletion of samples referenced by diagnoses.
+
+### migrations/11_create_audit_log_table.sql
+Creates `Audit_Log` on an existing database after the prior applicable
+migrations. It does not add PHP event logging by itself.
+
+### migrations/12_calculate_age_from_collection_date.sql
+Makes `Samples.Collection_Date` required and removes the stored
+`Age_At_Collection` column. Run its preflight query first and correct missing
+dates, dates before birth, or stored-age mismatches.
+
+### migrations/13_normalize_diagnosis_sample_links.sql
+Creates `Diagnosis_Samples`, copies existing diagnosis/sample links, and
+removes `Diagnosis.Sample_ID`. Run its preflight query first and resolve any
+patient/sample mismatches. The migration adds triggers to enforce same-patient
+ownership and an index needed to retain the `Samples.Patient_ID` foreign key.
+Back up the database before applying it.
 
