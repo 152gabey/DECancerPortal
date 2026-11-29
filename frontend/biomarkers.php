@@ -62,7 +62,7 @@ include __DIR__ . '/includes/header.php';
       </section>
 
       <form class="card toolbar" action="biomarkers.php" method="get" role="search">
-        <input type="search" name="search" autocomplete="off" value="<?= h($term) ?>" placeholder="Search for a protein, e.g. CA-125" aria-label="Search for a protein">
+        <input type="search" id="protein-search" name="search" autocomplete="off" value="<?= h($term) ?>" placeholder="Search for a protein, e.g. CA-125" aria-label="Search for a protein">
         <button class="button" type="submit">Search</button>
         <?php if ($term !== ''): ?><a class="text-link" href="biomarkers.php">Clear</a><?php endif; ?>
       </form>
@@ -70,7 +70,7 @@ include __DIR__ . '/includes/header.php';
       <section>
         <div class="section-head">
           <h2>Average level by diagnosis</h2>
-          <span class="muted-text"><?= count($biomarkers) ?> of 39 shown</span>
+          <span class="muted-text" id="shown-count"><?= count($biomarkers) ?> of 39 shown</span>
         </div>
         <div class="table-wrap">
           <table class="heat">
@@ -82,7 +82,8 @@ include __DIR__ . '/includes/header.php';
                 <th>Highest in</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody id="protein-rows">
+              <tr id="no-match" hidden><td colspan="<?= count($types) + 3 ?>">No proteins match your search.</td></tr>
               <?php if (!$biomarkers): ?>
                 <tr><td colspan="<?= count($types) + 3 ?>">No proteins match your search.</td></tr>
               <?php endif; ?>
@@ -96,7 +97,7 @@ include __DIR__ . '/includes/header.php';
                       if (!$t['is_cancer_free'] && $v !== null && $v > $highestValue) { $highestValue = $v; $highest = $t['Cancer_Name']; }
                   }
                 ?>
-                <tr>
+                <tr data-name="<?= h(strtolower($b['Name'])) ?>">
                   <td><a href="index.php?biomarker=<?= (int) $id ?>"><strong><?= h($b['Name']) ?></strong></a></td>
                   <td><span class="unit"><?= h($b['Unit']) ?></span></td>
                   <?php foreach ($types as $t): ?>
@@ -114,4 +115,28 @@ include __DIR__ . '/includes/header.php';
         </div>
       </section>
 
+<script>
+  // 1. Grab the parts of the page we want to control
+  const searchBox = document.getElementById('protein-search');
+  const rows      = document.querySelectorAll('#protein-rows tr[data-name]');
+  const counter   = document.getElementById('shown-count');
+  const noMatch   = document.getElementById('no-match');
+
+  // 2. Run this every time the person types or deletes a letter
+  searchBox.addEventListener('input', function () {
+    const typed = searchBox.value.trim().toLowerCase();
+    let shown = 0;
+
+    // 3. Look at each row: show it if its name contains what was typed, hide it if not
+    rows.forEach(function (row) {
+      const matches = row.dataset.name.includes(typed);
+      row.hidden = !matches;
+      if (matches) { shown++; }
+    });
+
+    // 4. Update the counter and the "no match" message
+    counter.textContent = shown + ' of 39 shown';
+    noMatch.hidden = shown > 0;
+  });
+</script>      
 <?php include __DIR__ . '/includes/footer.php'; ?>

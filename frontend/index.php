@@ -158,9 +158,9 @@ include __DIR__ . '/includes/header.php';
       <div class="hero-head">
         <div>
           <h2>Biomarker levels by cancer type</h2>
-          <p>Average level of <?= h($selected['Name'] ?? 'one protein') ?> in each group</p>
+          <p id="chart-subtitle">Average level of <?= h($selected['Name'] ?? 'one protein') ?> in each group</p>
         </div>
-        <form class="select-wrap" action="index.php" method="get">
+        <form id="biomarker-form" action="index.php" method="get">
           <label for="biomarker">Biomarker</label>
           <select id="biomarker" name="biomarker">
             <?php foreach ($biomarkerList as $b): ?>
@@ -170,17 +170,18 @@ include __DIR__ . '/includes/header.php';
           <button class="button" type="submit">Show</button>
         </form>
       </div>
+      <div id="chart-area">
+        <?php if ($levels): ?>
+          <?= biomarkerChart($levels, $normalAvg, $selected['Unit']) ?>
+        <?php else: ?>
+          <p class="muted-text">No measurements found for this biomarker.</p>
+        <?php endif; ?>
 
-      <?php if ($levels): ?>
-        <?= biomarkerChart($levels, $normalAvg, $selected['Unit']) ?>
-      <?php else: ?>
-        <p class="muted-text">No measurements found for this biomarker.</p>
-      <?php endif; ?>
-
-      <div class="plot-foot">
-        <div class="legend"><span><i class="dot n"></i>Cancer-free</span><span><i class="dot h"></i>More than 1.5&times; higher</span><span><i class="dot l"></i>Similar</span><span class="muted">Dashed line = cancer-free level</span></div>
-        <?php if ($topName): ?><div class="facts"><span><strong><?= h($topName) ?></strong> highest average</span></div><?php endif; ?>
-        <a class="button" href="predict.php">Run a prediction</a>
+        <div class="plot-foot">
+          <div class="legend"><span><i class="dot n"></i>Cancer-free</span><span><i class="dot h"></i>More than 1.5&times; higher</span><span><i class="dot l"></i>Similar</span><span class="muted">Dashed line = cancer-free level</span></div>
+          <?php if ($topName): ?><div class="facts"><span><strong><?= h($topName) ?></strong> highest average</span></div><?php endif; ?>
+          <a class="button" href="predict.php">Run a prediction</a>
+        </div>
       </div>
     </section>
 
@@ -254,4 +255,33 @@ include __DIR__ . '/includes/header.php';
   </div>
 </div>
 
+<script>
+  // 1. Grab the parts of the page we need
+  const form      = document.getElementById('biomarker-form');
+  const select    = document.getElementById('biomarker');
+  const chartArea = document.getElementById('chart-area');
+  const subtitle  = document.getElementById('chart-subtitle');
+
+  // 2. The dropdown now works on its own, so hide the "Show" button
+  form.querySelector('button').style.display = 'none';
+
+  // 3. Run this whenever a different protein is chosen
+  select.addEventListener('change', function () {
+    const url = 'index.php?biomarker=' + select.value;
+    chartArea.style.opacity = '0.5';             // fade the chart while loading
+
+    // 4. Ask the server for that version of the page, in the background
+    fetch(url)
+      .then(function (response) { return response.text(); })
+      .then(function (html) {
+        // 5. Turn the reply into a page we can search, and copy over the new chart and sentence
+        const page = new DOMParser().parseFromString(html, 'text/html');
+        chartArea.innerHTML = page.getElementById('chart-area').innerHTML;
+        subtitle.textContent = page.getElementById('chart-subtitle').textContent;
+        history.replaceState(null, '', url);     // keep the address bar in step
+      })
+      .catch(function () { form.submit(); })     // if anything goes wrong, do the old full reload
+      .finally(function () { chartArea.style.opacity = '1'; });
+  });
+</script>
 <?php include __DIR__ . '/includes/footer.php'; ?>
