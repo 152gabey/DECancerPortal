@@ -79,12 +79,17 @@ steps to activate and run the database:
 7. Optionally run [database/03_import_predictions.sql](database/03_import_predictions.sql) after the data import to load precomputed demo predictions; it is not needed to run new predictions.
    **Warning:** It replaces existing predictions and cascades deletion of their scores and feedback. Only run it on a demo/test database if you are okay losing those records.
 
+Fresh installs include the `Audit_Log` table. For existing databases, apply the
+applicable migrations in order, including
+[migration 11](database/migrations/11_create_audit_log_table.sql). The table
+remains empty until the application writes audit events.
+
 #### Verify the database connection
 
 1. In SQLTools explorer, expand your connection
 2. You should see the `decancer_portal` database listed
 3. Expand it to view tables such as `Patients`, `Samples`,
-   `Biomarker_Measurements`, `Predictions`, and `Prediction_Scores`.
+   `Biomarker_Measurements`, `Predictions`, `Prediction_Scores`, and `Audit_Log`.
 
 **Note:** The data import scripts have been fixed to respect foreign key dependencies.
 Patients must be inserted before Users, Samples, and Diagnosis records. If you're using

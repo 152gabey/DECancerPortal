@@ -20,8 +20,9 @@ UNION ALL SELECT 'Diagnosis', COUNT(*) FROM Diagnosis
 UNION ALL SELECT 'Biomarker_Measurements', COUNT(*) FROM Biomarker_Measurements
 UNION ALL SELECT 'Predictions', COUNT(*) FROM Predictions
 UNION ALL SELECT 'Prediction_Scores', COUNT(*) FROM Prediction_Scores
-UNION ALL SELECT 'Prediction_Feedback', COUNT(*) FROM Prediction_Feedback;
--- Expected (12 rows):
+UNION ALL SELECT 'Prediction_Feedback', COUNT(*) FROM Prediction_Feedback
+UNION ALL SELECT 'Audit_Log', COUNT(*) FROM Audit_Log;
+-- Expected (13 rows, Audit_Log is 0 before application events are logged):
 --   ('Sex_Types', 2)
 --   ('Race_Types', 8)
 --   ('Cancer_Types', 9)
@@ -34,6 +35,7 @@ UNION ALL SELECT 'Prediction_Feedback', COUNT(*) FROM Prediction_Feedback;
 --   ('Predictions', 0)
 --   ('Prediction_Scores', 0)
 --   ('Prediction_Feedback', 0)
+--   ('Audit_Log', 0)
 
 -- ------------------------------------------------------------
 -- 2a. Integrity: every sample has exactly 39 biomarker values (should return no rows)

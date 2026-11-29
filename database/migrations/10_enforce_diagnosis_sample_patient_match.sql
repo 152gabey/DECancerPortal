@@ -1,5 +1,7 @@
 -- Before applying this migration, verify the query below returns no rows.
 -- Resolve any mismatches before adding the composite foreign key.
+USE decancer_portal;
+
 SELECT d.Diagnosis_ID,
        d.Patient_ID AS Diagnosis_Patient_ID,
        d.Sample_ID,

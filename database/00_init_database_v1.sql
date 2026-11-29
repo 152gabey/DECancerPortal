@@ -1,6 +1,6 @@
 -- ============================================================
 -- Cancer Type Prediction System - database schema (MySQL 8.0.16+)
--- 12 tables, InnoDB, utf8mb4
+-- 13 tables, InnoDB, utf8mb4
 -- All patient names, photos, dates of birth and countries are synthetic.
 -- ============================================================
 
@@ -75,6 +75,24 @@ CREATE TABLE Users (
   Created_Date  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT uq_users_username   UNIQUE (Username),
   CONSTRAINT uq_users_email      UNIQUE (Email)
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------
+-- 3a. Audit_Log
+-- ------------------------------------------------------------
+CREATE TABLE Audit_Log (
+  Log_ID          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  Actor_User_ID   INT          NULL,
+  Actor_Username  VARCHAR(50)  NULL,
+  Action_Type     VARCHAR(60)  NOT NULL, -- e.g. 'create', 'update', 'delete'
+  Entity_Type     VARCHAR(40)  NOT NULL, -- e.g. 'Patient', 'Sample', 'Prediction'
+  Entity_ID       VARCHAR(64)  NULL, -- e.g. Patient_ID, Sample_ID, Prediction_ID
+  Outcome         ENUM('success','failure','denied') NOT NULL DEFAULT 'success',
+  Created_At      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  INDEX idx_audit_actor_time (Actor_User_ID, Created_At),
+  INDEX idx_audit_entity_time (Entity_Type, Entity_ID, Created_At),
+  CONSTRAINT fk_audit_actor FOREIGN KEY (Actor_User_ID)
+    REFERENCES Users(User_ID) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------

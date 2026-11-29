@@ -9,12 +9,13 @@ This directory contains MySQL initialization and data import scripts for the DEC
 
 **What it does:**
 - Creates the `decancer_portal` database (UTF-8 unicode support)
-- Defines 12 tables with appropriate data types and constraints:
+- Defines 13 tables with appropriate data types and constraints:
   - `Sex_Types` - Lookup table for sex values (Female, Male)
   - `Race_Types` - Lookup table for race values (8 categories from CSV data)
   - `Patients` - Patient demographic information (now uses foreign keys for sex and race)
   - `Cancer_Types` - Supported cancer types
   - `Users` - Staff accounts (researcher, oncologist, admin roles; no patient login)
+  - `Audit_Log` - Audit events associated with staff accounts and affected records
   - `Samples` - Biosamples from patients
   - `Diagnosis` - Cancer diagnoses and staging
   - `Biomarkers` - Blood biomarker definitions
@@ -40,6 +41,11 @@ This directory contains MySQL initialization and data import scripts for the DEC
 - `Diagnosis.Cancer_ID` → `Cancer_Types.Cancer_ID` (required)
 - `Diagnosis` (`Patient_ID`, `Sample_ID`) → `Samples` (`Patient_ID`, `Sample_ID`) (optional sample; the sample must belong to the diagnosis patient)
 - `Biomarker_Measurements.Sample_ID` → `Samples.Sample_ID` (required)
+- `Audit_Log.Actor_User_ID` → `Users.User_ID` (optional; deleting a user retains the log and clears the user ID)
+
+`Audit_Log` records action type, affected entity, outcome, actor, and timestamp.
+It contains no change details and remains empty until application code writes
+audit events.
 
 **Run first:** Yes, before any data import
 
@@ -121,6 +127,9 @@ Allows `Samples.Sample_Code` to be `NULL` when no external sample code is availa
 ### migrations/10_enforce_diagnosis_sample_patient_match.sql
 Ensures a diagnosis can reference only a sample belonging to the same patient. Before running the migration, execute its preflight `SELECT` and confirm it returns no rows; resolve any existing mismatches first. The migration replaces the single-column sample foreign key with a composite foreign key and restricts deletion of samples referenced by diagnoses.
 
+### migrations/11_create_audit_log_table.sql
+Creates `Audit_Log` for existing databases after the prior applicable migrations have been applied. It adds the same audit table defined in `00_init_database_v1.sql`; it does not add PHP event logging by itself.
+
 ## Setup Instructions
 
 ### Using SQLTools (Recommended in VS Code)
@@ -170,6 +179,14 @@ mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/10_enforce_diagnosis_
 ```
 
 Deleting a sample linked to a diagnosis is now blocked. Remove or update the diagnosis's sample reference before deleting that sample.
+
+After applying the prior applicable migrations through 10, create the audit table on an existing database with:
+
+```bash
+mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/11_create_audit_log_table.sql
+```
+
+The table stores audit events only after the application is updated to insert them.
 
 ## Data Characteristics
 
