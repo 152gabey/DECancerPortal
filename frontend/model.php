@@ -152,7 +152,7 @@ include __DIR__ . '/includes/header.php';
           <span class="badge">Held-out test set · 20%</span>
           <h2>Random Forest model evaluation</h2>
         </div>
-        <p>These results describe the cancer-versus-healthy test split. They are test-set results only; training-set performance is not displayed on this page.</p>
+        <p>The CancerSEEK dataset contains 1,817 records. 80% (1,453 records) were used for training and 20% (364 records) were held out for testing. The results below are test-set results only.</p>
         <p class="muted-text">Inputs: 39 protein biomarkers, age, sex, race and the &Omega; score. This is exploratory research output, not a clinical diagnostic tool.</p>
       </section>
 
@@ -166,12 +166,13 @@ include __DIR__ . '/includes/header.php';
           <p class="muted-text">Select a model to view its ROC curve and confusion matrix.</p>
         </div>
         <form action="model.php" method="get" class="model-selector-form">
-          <label for="model-select">Cancer type</label>
-          <select id="model-select" name="model">
-            <?php foreach ($modelResults as $key => $result): ?>
-              <option value="<?= modelHtml($key) ?>"<?= $key === $selectedKey ? ' selected' : '' ?>><?= modelHtml($result['name']) ?></option>
-            <?php endforeach; ?>
-          </select>
+          <label for="model-select">Cancer type
+            <select id="model-select" name="model">
+              <?php foreach ($modelResults as $key => $result): ?>
+                <option value="<?= modelHtml($key) ?>"<?= $key === $selectedKey ? ' selected' : '' ?>><?= modelHtml($result['name']) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
           <button class="button" type="submit">Show results</button>
         </form>
       </section>
@@ -245,6 +246,25 @@ include __DIR__ . '/includes/header.php';
             </table>
           </div>
           <figcaption class="muted-text"><?= modelHtml($selected['note']) ?></figcaption>
+          <section class="model-matrix-guide" aria-labelledby="matrix-guide-title">
+            <h3 id="matrix-guide-title">Matrix key</h3>
+            <table class="model-key-table">
+              <caption class="sr-only">Confusion matrix terms</caption>
+              <tbody>
+                <tr><th scope="row">TN · True negative</th><td>Healthy correctly classified</td></tr>
+                <tr><th scope="row">FP · False positive</th><td>Healthy classified as cancer</td></tr>
+                <tr><th scope="row">FN · False negative</th><td>Cancer missed by the model</td></tr>
+                <tr><th scope="row">TP · True positive</th><td>Cancer correctly detected</td></tr>
+              </tbody>
+            </table>
+            <h3 class="model-formula-heading">Metric formulas</h3>
+            <dl class="model-formulas">
+              <div><dt>Precision</dt><dd><code>TP / (TP + FP)</code></dd></div>
+              <div><dt>Recall</dt><dd><code>TP / (TP + FN)</code></dd></div>
+              <div><dt>Accuracy</dt><dd><code>(TP + TN) / total</code></dd></div>
+              <div><dt>F1 score</dt><dd><code>2 * precision * recall / (precision + recall)</code></dd></div>
+            </dl>
+          </section>
         </figure>
       </section>
 
@@ -290,7 +310,6 @@ include __DIR__ . '/includes/header.php';
             </tbody>
           </table>
         </div>
-        <p class="model-footnote">TN = healthy correctly classified; FP = healthy classified as cancer; FN = cancer missed; TP = cancer correctly detected. Precision = TP ÷ (TP + FP); recall = TP ÷ (TP + FN); accuracy = (TP + TN) ÷ total; F1 is the harmonic mean of precision and recall. Several cancer test groups are small, so interpret percentages alongside the counts.</p>
       </section>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>
