@@ -3,6 +3,7 @@ $pageTitle = 'Patient';
 $activePage = 'patients';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/audit.php';
 
 $db = getDb();
 
@@ -14,7 +15,7 @@ function h($value): string            // makes text safe to print inside HTML
 // 1. Which patient? The number after "?id=" in the address
 $id = (int) ($_GET['id'] ?? 0);
 
-$stmt = $db->prepare('SELECT p.Patient_ID, p.FirstName, p.LastName, p.Date_of_Birth, st.Sex_Name AS Sex, rt.Race_Name AS Race, p.Country,
+$stmt = $db->prepare('SELECT p.Patient_ID, p.FirstName, p.LastName, p.Date_of_Birth, p.Photo, st.Sex_Name AS Sex, rt.Race_Name AS Race, p.Country,
         TIMESTAMPDIFF(YEAR, p.Date_of_Birth, CURDATE()) AS Age
     FROM Patients p
     LEFT JOIN Sex_Types st ON st.Sex_Type_ID = p.Sex_Type_ID
@@ -33,6 +34,7 @@ if (!$patient) {
 }
 $name = $patient['FirstName'] . ' ' . $patient['LastName'];
 $pageTitle = $name;
+audit_log($db, 'view_patient', 'patient', $id);
 
 // 2. Their most recent diagnosis
 $stmt = $db->prepare('SELECT d.Cancer_Stage, d.Diagnosis_Date, d.Histopathology, d.Treatment, d.Diagnosis_Status, ct.Cancer_Name
@@ -44,6 +46,7 @@ $diagnosis = $stmt->fetch();
 
 // 3. Their samples, newest first
 $stmt = $db->prepare('SELECT s.Sample_ID, s.Sample_Code, s.Collection_Date, s.Sample_Type,
+        s.Mutation_Gene, s.Mutation_Type, s.Protein_Change, s.Coding_Change, s.Genomic_Change, s.Chromosome, s.Mutant_Allele_Frequency,
         TIMESTAMPDIFF(YEAR, p.Date_of_Birth, s.Collection_Date) AS Calculated_Age, s.Omega_Score
     FROM Samples s
     JOIN Patients p ON p.Patient_ID = s.Patient_ID
@@ -106,7 +109,11 @@ include __DIR__ . '/includes/header.php';
       <p><a class="text-link" href="patients.php">&larr; All patients</a></p>
       <div class="patient">
         <section class="card profile">
-          <span class="avatar xl"><?= h($initials) ?></span>
+          <?php if ($patient['Photo']): ?>
+              <img class="avatar xl" src="photo.php?id=<?= (int) $patient['Patient_ID'] ?>" alt="Photo of <?= h($name) ?>">
+            <?php else: ?>
+              <span class="avatar xl"><?= h($initials) ?></span>
+            <?php endif; ?>
           <h2><?= h($name) ?></h2>
           <p class="muted-text">Patient ID <?= (int) $patient['Patient_ID'] ?></p>
           <dl class="dl">
@@ -118,6 +125,7 @@ include __DIR__ . '/includes/header.php';
           </dl>
           <div class="profile-actions">
             <a class="button" href="samples.php?patient=<?= (int) $id ?>">Add a sample</a>
+            <a class="button ghost" href="add_diagnosis.php?patient=<?= (int) $id ?>">Add diagnosis</a>
           </div>
         </section>
 
@@ -202,6 +210,25 @@ include __DIR__ . '/includes/header.php';
           </section>
 
           <?php if ($current): ?>
+          <section class="card">
+            <div class="card-head">
+              <h2>Mutation</h2>
+              <span class="badge">Sample ID: <?= (int) $current['Sample_ID'] ?></span>
+            </div>
+            <?php if ($current['Mutation_Gene']): ?>
+              <dl class="dl">
+                <div><dt>Gene</dt><dd><?= h($current['Mutation_Gene']) ?></dd></div>
+                <div><dt>Mutation type</dt><dd><?= h($current['Mutation_Type'] ?: '–') ?></dd></div>
+                <div><dt>Protein change</dt><dd><?= h($current['Protein_Change'] ?: '–') ?></dd></div>
+                <div><dt>Coding change</dt><dd><?= h($current['Coding_Change'] ?: '–') ?></dd></div>
+                <div><dt>Genomic change</dt><dd><?= h($current['Genomic_Change'] ?: '–') ?></dd></div>
+                <div><dt>Chromosome</dt><dd><?= h($current['Chromosome'] ?: '–') ?></dd></div>
+                <div><dt>Mutant allele frequency</dt><dd><?= $current['Mutant_Allele_Frequency'] !== null ? h($current['Mutant_Allele_Frequency']) : '–' ?></dd></div>
+              </dl>
+            <?php else: ?>
+              <p class="muted-text">No mutation recorded for this sample.</p>
+            <?php endif; ?>
+          </section>
           <section class="card">
             <div class="card-head sample-card-head">
               <h2>Biomarker values</h2>

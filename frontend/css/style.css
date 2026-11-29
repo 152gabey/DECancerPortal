@@ -545,3 +545,5 @@ main, .main, .col { grid-template-columns: minmax(0, 1fr); }   /* let the single
   .training-bar-row .training-bar-track, .training-bar-row .training-delta-track { grid-column: 1 / -1; grid-row: 2; }
   .training-chart-heading { flex-wrap: wrap; }
 }
+/* For uploaded photo: photo fill the round frame without stretching */
+img.avatar { display: block; object-fit: cover; }
