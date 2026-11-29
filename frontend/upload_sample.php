@@ -1,8 +1,8 @@
 <?php
 // Upload a tab-delimited text file of protein measurements for one patient.
 // Each row of the file = one blood sample. Everything is saved, or nothing is.
-$pageTitle  = 'Upload sample data';
-$activePage = 'patients';
+$pageTitle  = 'Bulk upload samples';
+$activePage = 'samples';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
 
@@ -13,18 +13,21 @@ function h($value): string
 
 $db = getDb();
 
-// The 39 protein columns the file must contain. Their names come from the
-// database (Biomarkers.Model_Feature_Name), e.g. "AFP (pg/ml)".
-$biomarkers = $db->query('SELECT Biomarker_ID, Model_Feature_Name FROM Biomarkers
-    WHERE Model_Feature_Name IS NOT NULL ORDER BY Biomarker_ID')->fetchAll(PDO::FETCH_KEY_PAIR);
+// The 39 protein columns use the biomarker name and unit, e.g. "AFP (pg/ml)".
+$biomarkers = [];
+foreach ($db->query('SELECT Biomarker_ID, Name, Unit FROM Biomarkers ORDER BY Biomarker_ID')->fetchAll() as $biomarker) {
+    $unit = trim((string) $biomarker['Unit']);
+    $biomarkers[(int) $biomarker['Biomarker_ID']] = trim((string) $biomarker['Name'])
+        . ($unit !== '' ? ' (' . $unit . ')' : '');
+}
 
-$fixedColumns    = ['Sample_Code', 'Age_At_Collection', 'Omega_Score'];   // required
-$optionalColumns = ['Collection_Date', 'Sample_Type'];                    // may be left out
+$fixedColumns    = ['Sample_Code', 'Collection_Date', 'Omega_Score']; // required
+$optionalColumns = ['Sample_Type'];                                  // may be left out
 
 // ---- Download an example file (a header row plus one example row) ----
 if (isset($_GET['template'])) {
     $header = array_merge($fixedColumns, $optionalColumns, array_values($biomarkers));
-    $row    = array_merge(['SAMPLE-001', '60', '0.5', date('Y-m-d'), 'Plasma'], array_fill(0, count($biomarkers), '1.0'));
+    $row    = array_merge(['SAMPLE-001', date('Y-m-d'), '0.5', 'Plasma'], array_fill(0, count($biomarkers), '1.0'));
     header('Content-Type: text/plain; charset=utf-8');
     header('Content-Disposition: attachment; filename="sample_upload_template.txt"');
     echo implode("\t", $header) . "\n" . implode("\t", $row) . "\n";
@@ -33,7 +36,7 @@ if (isset($_GET['template'])) {
 
 // ---- Which patient is this for? ----
 $patientId = (int) ($_GET['patient'] ?? $_POST['patient'] ?? 0);
-$stmt = $db->prepare('SELECT Patient_ID, FirstName, LastName FROM Patients WHERE Patient_ID = ?');
+$stmt = $db->prepare('SELECT Patient_ID, FirstName, LastName, Date_of_Birth FROM Patients WHERE Patient_ID = ?');
 $stmt->execute([$patientId]);
 $patient = $stmt->fetch();
 
@@ -126,16 +129,20 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $errors[] = "Line $line: a sample with code $code already exists.";
                 }
             }
-            if (!ctype_digit($r['Age_At_Collection']) || (int) $r['Age_At_Collection'] > 120) {
-                $errors[] = "Line $line: Age_At_Collection must be a whole number from 0 to 120.";
-            }
             if (!is_numeric($r['Omega_Score'])) {
                 $errors[] = "Line $line: Omega_Score must be a number.";
             }
-            if (($r['Collection_Date'] ?? '') !== '') {
-                $d = DateTime::createFromFormat('Y-m-d', $r['Collection_Date']);
+            $collectionDate = $r['Collection_Date'];
+            if ($collectionDate === '') {
+                $errors[] = "Line $line: Collection_Date is required.";
+            } else {
+                $d = DateTimeImmutable::createFromFormat('!Y-m-d', $collectionDate);
                 if (!$d || $d->format('Y-m-d') !== $r['Collection_Date']) {
                     $errors[] = "Line $line: Collection_Date must look like 2026-11-28.";
+                } elseif ($d > new DateTimeImmutable('today')) {
+                    $errors[] = "Line $line: Collection_Date cannot be in the future.";
+                } elseif ($collectionDate < $patient['Date_of_Birth']) {
+                    $errors[] = "Line $line: Collection_Date cannot be before the patient's date of birth.";
                 }
             }
             if (mb_strlen($r['Sample_Type'] ?? '') > 50) {
@@ -154,8 +161,8 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$errors) {
         try {
             $db->beginTransaction();
-            $insSample = $db->prepare('INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Age_At_Collection, Omega_Score)
-                VALUES (?, ?, ?, ?, ?, ?, ?)');
+            $insSample = $db->prepare('INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Omega_Score)
+                VALUES (?, ?, ?, ?, ?, ?)');
             $insValue  = $db->prepare('INSERT INTO Biomarker_Measurements (Sample_ID, Biomarker_ID, Value) VALUES (?, ?, ?)');
 
             foreach ($rows as [$line, $r]) {
@@ -163,9 +170,8 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $r['Sample_Code'],
                     $patientId,
                     $_SESSION['user_id'],
-                    ($r['Collection_Date'] ?? '') !== '' ? $r['Collection_Date'] : null,
+                    $r['Collection_Date'],
                     ($r['Sample_Type'] ?? '') !== '' ? $r['Sample_Type'] : null,
-                    (int) $r['Age_At_Collection'],
                     (float) $r['Omega_Score'],
                 ]);
                 $sampleId = (int) $db->lastInsertId();
@@ -196,7 +202,17 @@ include __DIR__ . '/includes/header.php';
       <section class="card">
         <h2>Upload complete</h2>
         <p><?= count($savedIds) ?> sample<?= count($savedIds) === 1 ? '' : 's' ?> saved for <?= h($patient['FirstName'] . ' ' . $patient['LastName']) ?>, each with <?= count($biomarkers) ?> protein values.</p>
-        <p><a class="button" href="patient.php?id=<?= (int) $patientId ?>&amp;sample=<?= (int) end($savedIds) ?>">View the new sample</a></p>
+        <p>Run a prediction for any saved sample:</p>
+        <ul>
+          <?php foreach ($savedIds as $savedId): ?>
+            <li>
+              Sample ID <?= (int) $savedId ?>:
+              <a class="text-link" href="predict.php?sample_id=<?= (int) $savedId ?>">Run prediction</a>
+              &middot;
+              <a class="text-link" href="patient.php?id=<?= (int) $patientId ?>&amp;sample=<?= (int) $savedId ?>">View sample</a>
+            </li>
+          <?php endforeach; ?>
+        </ul>
       </section>
   <?php endif; ?>
 
@@ -218,7 +234,7 @@ include __DIR__ . '/includes/header.php';
           <div class="field"><label for="datafile">Data file</label><input id="datafile" name="datafile" type="file" accept=".txt,.tsv" required></div>
         </div>
 
-        <p class="muted-text">The first row must list these column names: <strong>Sample_Code, Age_At_Collection, Omega_Score</strong>, optionally <strong>Collection_Date</strong> (2026-11-28) and <strong>Sample_Type</strong>, then the <?= count($biomarkers) ?> protein columns named exactly as in the template (for example <em>AFP (pg/ml)</em>).</p>
+        <p class="muted-text">The first row must list these column names: <strong>Sample_Code, Collection_Date, Omega_Score</strong> (collection date in YYYY-MM-DD format), optionally <strong>Sample_Type</strong>, then the <?= count($biomarkers) ?> protein columns named exactly as in the template (for example <em>AFP (pg/ml)</em>). Age at collection is calculated from the patient's date of birth and collection date.</p>
 
         <div class="form-actions">
           <button class="button" type="submit">Upload file</button>

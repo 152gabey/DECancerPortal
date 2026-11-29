@@ -43,9 +43,12 @@ $stmt->execute([$id]);
 $diagnosis = $stmt->fetch();
 
 // 3. Their samples, newest first
-$stmt = $db->prepare('SELECT Sample_ID, Sample_Code, Collection_Date, Sample_Type, Age_At_Collection, Omega_Score
-    FROM Samples WHERE Patient_ID = ?
-    ORDER BY Collection_Date DESC, Sample_ID DESC');
+$stmt = $db->prepare('SELECT s.Sample_ID, s.Sample_Code, s.Collection_Date, s.Sample_Type,
+        TIMESTAMPDIFF(YEAR, p.Date_of_Birth, s.Collection_Date) AS Calculated_Age, s.Omega_Score
+    FROM Samples s
+    JOIN Patients p ON p.Patient_ID = s.Patient_ID
+    WHERE s.Patient_ID = ?
+    ORDER BY s.Collection_Date DESC, s.Sample_ID DESC');
 $stmt->execute([$id]);
 $samples = $stmt->fetchAll();
 
@@ -114,7 +117,7 @@ include __DIR__ . '/includes/header.php';
             <div><dt>Country</dt><dd><?= h($patient['Country'] ?: '–') ?></dd></div>
           </dl>
           <div class="profile-actions">
-            <a class="button" href="predict.php">Run a new prediction</a>
+            <a class="button" href="samples.php?patient=<?= (int) $id ?>">Add a sample</a>
           </div>
         </section>
 
@@ -140,7 +143,14 @@ include __DIR__ . '/includes/header.php';
           </section>
 
           <section class="card">
-            <div class="card-head"><h2>Latest prediction</h2><a class="text-link" href="predict.php">Run a new one</a></div>
+            <div class="card-head">
+              <h2>Latest prediction</h2>
+              <?php if ($prediction): ?>
+                <a class="text-link" href="predict.php?sample_id=<?= (int) $prediction['Sample_ID'] ?>">Run again</a>
+              <?php else: ?>
+                <a class="text-link" href="samples.php?patient=<?= (int) $id ?>">Add a sample</a>
+              <?php endif; ?>
+            </div>
             <?php if ($prediction): ?>
               <div class="result-top">
                 <div>
@@ -166,12 +176,12 @@ include __DIR__ . '/includes/header.php';
           </section>
 
           <section>
-            <div class="section-head"><h2>Samples</h2><span class="muted-text"><?= count($samples) ?> in total &middot; <a class="text-link" href="upload_sample.php?patient=<?= $id ?>">Upload sample file</a></span></div>
+            <div class="section-head"><h2>Samples</h2><span class="muted-text"><?= count($samples) ?> in total &middot; <a class="text-link" href="samples.php?patient=<?= $id ?>">Add a sample</a> &middot; <a class="text-link" href="upload_sample.php?patient=<?= $id ?>">Bulk TSV upload</a></span></div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Sample ID</th><th>Sample code</th><th>Collected</th><th>Type</th><th>Age</th><th>&Omega; score</th></tr></thead>
+                <thead><tr><th>Sample ID</th><th>Sample code</th><th>Collected</th><th>Type</th><th>Age</th><th>&Omega; score</th><th>Action</th></tr></thead>
                 <tbody>
-                  <?php if (!$samples): ?><tr><td colspan="6">No samples for this patient.</td></tr><?php endif; ?>
+                  <?php if (!$samples): ?><tr><td colspan="7">No samples for this patient.</td></tr><?php endif; ?>
                   <?php foreach ($samples as $s): ?>
                     <tr>
                       <td>
@@ -181,8 +191,9 @@ include __DIR__ . '/includes/header.php';
                       <td><?= h($s['Sample_Code'] ?? '–') ?></td>
                       <td><?= $s['Collection_Date'] ? h(date('j M Y', strtotime($s['Collection_Date']))) : '–' ?></td>
                       <td><?= h($s['Sample_Type'] ?: '–') ?></td>
-                      <td><?= h($s['Age_At_Collection']) ?></td>
+                      <td><?= h($s['Calculated_Age']) ?></td>
                       <td><?= h(number_format((float) $s['Omega_Score'], 2)) ?></td>
+                      <td><a class="text-link" href="predict.php?sample_id=<?= (int) $s['Sample_ID'] ?>">Predict</a></td>
                     </tr>
                   <?php endforeach; ?>
                 </tbody>

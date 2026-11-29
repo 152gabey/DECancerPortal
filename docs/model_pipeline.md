@@ -34,6 +34,11 @@ The pipeline evaluates models for:
 ### Classification Mode
 - Primary mode: **Cancer vs. Healthy** classification
 
+### Dataset and Train/Test Split
+- The pipeline loads the CancerSEEK data from `cancerseek_data/table4.csv`, `table5.csv`, and `table6.csv`.
+- The source tables contain 1,817 records. In the current pan-cancer run, 80% (1,453 records) were used for training and 20% (364 records) were held out for testing, with stratification by tumor source and cancer stage.
+- The model-performance page reports test-set results only; training-set performance is not displayed.
+
 ### Models Evaluated
 - **Random Forest** (default for testing)
 - Logistic Regression

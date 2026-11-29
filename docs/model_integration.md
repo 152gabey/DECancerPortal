@@ -9,40 +9,44 @@ stored and displayed.
 ```mermaid
 sequenceDiagram
     actor User
-    participant PHP as PHP portal (predict.php)
+    participant Samples as PHP portal (samples.php)
+    participant Predict as PHP portal (predict.php)
     participant API as FastAPI
     participant DB as MySQL
     participant Models as Trained model files
 
-    User->>PHP: Select patient, enter sample details and measurements
-    PHP->>DB: Save sample and 39 biomarker measurements
-    DB-->>PHP: Return Sample_ID and prefill prediction form
-    User->>PHP: Submit saved Sample_ID for prediction
-    PHP->>API: POST /api/predict/sample/{sample_id}
+    User->>Samples: Enter sample details and measurements or upload one-row CSV
+    Samples->>DB: Save sample and 39 biomarker measurements
+    DB-->>Samples: Return Sample_ID
+    Samples-->>Predict: Link to prediction page with Sample_ID
+    User->>Predict: Confirm sample details and run prediction
+    Predict->>API: POST /api/predict/sample/{sample_id}
     API->>DB: Verify sample and read biomarkers and demographics
     DB-->>API: Return sample data
     API->>Models: Predict with each configured cancer model
     Models-->>API: Return class probabilities
     API->>DB: Insert Predictions and Prediction_Scores
-    API-->>PHP: Return prediction JSON
-    PHP-->>User: Render scores and result
+    API-->>Predict: Return prediction JSON
+    Predict-->>User: Render scores and result
 ```
 
 PHP does not load the model files or connect directly to MySQL for this flow.
 It sends a database `Sample_ID` to FastAPI. FastAPI reads the sample, runs the
 models, saves the prediction, and returns JSON for PHP to display.
 
-## PHP page
+## PHP pages
 
-`frontend/predict.php` accepts an existing `Patient_ID`, sample metadata, and
-the 39 biomarker measurements. The external `Sample_Code` is optional; the
-generated `Sample_ID` is used to run a prediction. Measurements can be entered
-in the form or provided as a CSV with one header row containing each biomarker
-name and unit, followed by one row of non-negative numeric values. Plain
-biomarker-name headers from older templates are also accepted. The page saves
-the sample and its measurements in one database transaction and prefills its
-generated `Sample_ID` in the **Predict an already saved sample** form. PHP
-calls the API with it:
+`frontend/samples.php` accepts an existing `Patient_ID`, sample metadata, and
+the 39 biomarker measurements. Measurements can be entered in the form or
+provided as a single-row CSV with one header per biomarker. The external
+`Sample_Code` is optional; the database-generated `Sample_ID` identifies the
+sample. The page saves the sample and measurements in one database transaction,
+then links to `frontend/predict.php` with that ID prefilled. Multi-row TSV
+uploads remain available through the bulk uploader.
+
+The Predictions page can also be opened from a sample's link on the patient
+page. It shows the selected sample's patient, collection date, external code,
+and biomarker count before submitting the ID to the API:
 
 ```http
 POST http://127.0.0.1:8000/api/predict/sample/1
@@ -51,8 +55,8 @@ POST http://127.0.0.1:8000/api/predict/sample/1
 The ID is part of the URL path; the request does not need a JSON body. PHP
 decodes the JSON response and displays the highest cancer-specific score, the
 binary result, the pancancer score, and individual cancer scores. Non-2xx API
-responses are shown beside the saved-sample form, so the user can retry without
-re-uploading.
+responses are shown on the Predictions page, so the user can retry without
+re-uploading the sample.
 
 The result card includes a link to the patient's page, preserving the exact
 `Sample_ID` so its measurements are shown, and a feedback form. Each signed-in
@@ -90,7 +94,9 @@ terminal and returns a generic database error to the client.
 
 `run_prediction` first verifies that the requested `Sample_ID` exists.
 The service then loads the 39 biomarker measurements ordered by `Biomarker_ID`,
-plus the patient's race, sex, omega score, and age. The resulting 43 values are
+plus the patient's race, sex, omega score, and age at collection. Age is
+calculated from the patient's `Date_of_Birth` and the sample's required
+`Collection_Date`; it is not stored separately. The resulting 43 values are
 arranged in the same order used by training:
 
 1. Biomarkers 1 through 39
@@ -151,8 +157,10 @@ Start PHP's built-in web server (PHP cURL support must be enabled):
 php -S 127.0.0.1:3000 -t frontend
 ```
 
-Open `http://127.0.0.1:3000/predict.php`, sign in, select an existing patient,
-fill in the sample details, and upload the biomarker CSV. The old
+Open `http://127.0.0.1:3000/samples.php`, sign in, select an existing patient,
+fill in the sample details, and enter the biomarkers or upload the one-row CSV.
+After saving, the portal links to Predictions with the generated Sample_ID
+prefilled. The old
 `test.php` address redirects to this authenticated portal page. A direct API
 check can be made with:
 
