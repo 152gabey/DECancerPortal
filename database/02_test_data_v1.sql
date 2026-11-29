@@ -17,12 +17,13 @@ UNION ALL SELECT 'Patients', COUNT(*) FROM Patients
 UNION ALL SELECT 'Users', COUNT(*) FROM Users
 UNION ALL SELECT 'Samples', COUNT(*) FROM Samples
 UNION ALL SELECT 'Diagnosis', COUNT(*) FROM Diagnosis
+UNION ALL SELECT 'Diagnosis_Samples', COUNT(*) FROM Diagnosis_Samples
 UNION ALL SELECT 'Biomarker_Measurements', COUNT(*) FROM Biomarker_Measurements
 UNION ALL SELECT 'Predictions', COUNT(*) FROM Predictions
 UNION ALL SELECT 'Prediction_Scores', COUNT(*) FROM Prediction_Scores
 UNION ALL SELECT 'Prediction_Feedback', COUNT(*) FROM Prediction_Feedback
 UNION ALL SELECT 'Audit_Log', COUNT(*) FROM Audit_Log;
--- Expected (13 rows, Audit_Log is 0 before application events are logged):
+-- Expected (14 rows, Audit_Log is 0 before application events are logged):
 --   ('Sex_Types', 2)
 --   ('Race_Types', 8)
 --   ('Cancer_Types', 9)
@@ -31,6 +32,7 @@ UNION ALL SELECT 'Audit_Log', COUNT(*) FROM Audit_Log;
 --   ('Users', 4)
 --   ('Samples', 1803)
 --   ('Diagnosis', 1803)
+--   ('Diagnosis_Samples', 1803)
 --   ('Biomarker_Measurements', 70317)
 --   ('Predictions', 0)
 --   ('Prediction_Scores', 0)
@@ -95,10 +97,11 @@ WHERE s.Collection_Date IS NULL
 -- ------------------------------------------------------------
 SELECT d.Diagnosis_ID,
        d.Patient_ID AS Diagnosis_Patient_ID,
-       d.Sample_ID,
+       ds.Sample_ID,
        s.Patient_ID AS Sample_Patient_ID
-FROM Diagnosis d
-JOIN Samples s ON s.Sample_ID = d.Sample_ID
+FROM Diagnosis_Samples ds
+JOIN Diagnosis d ON d.Diagnosis_ID = ds.Diagnosis_ID
+JOIN Samples s ON s.Sample_ID = ds.Sample_ID
 WHERE d.Patient_ID <> s.Patient_ID;
 -- Expected: no rows
 
@@ -213,7 +216,8 @@ JOIN Sex_Types st ON st.Sex_Type_ID = p.Sex_Type_ID
 JOIN Race_Types rt ON rt.Race_Type_ID = p.Race_Type_ID
 JOIN Diagnosis d ON d.Patient_ID = p.Patient_ID
 JOIN Cancer_Types ct ON ct.Cancer_ID = d.Cancer_ID
-JOIN Samples s ON s.Sample_ID = d.Sample_ID
+JOIN Diagnosis_Samples ds ON ds.Diagnosis_ID = d.Diagnosis_ID
+JOIN Samples s ON s.Sample_ID = ds.Sample_ID
 WHERE p.Patient_ID = 1;
 -- Expected (1 row):
 --   (1, 'James', 'Hierro', '1955-08-05', 'Male', 'Caucasian', 'Ireland', 'Colorectum', 'I', 'Adenocarcinoma', 'Surgical resection', 'CRC 455 PLS 1')
@@ -277,7 +281,8 @@ ORDER BY n_mutations DESC, Mutation_Gene;
 -- ------------------------------------------------------------
 SELECT s.Mutation_Gene, ct.Cancer_Name, COUNT(*) AS n
 FROM Samples s
-JOIN Diagnosis d ON d.Sample_ID = s.Sample_ID
+JOIN Diagnosis_Samples ds ON ds.Sample_ID = s.Sample_ID
+JOIN Diagnosis d ON d.Diagnosis_ID = ds.Diagnosis_ID
 JOIN Cancer_Types ct ON ct.Cancer_ID = d.Cancer_ID
 WHERE s.Mutation_Gene IN ('TP53', 'KRAS', 'PIK3CA')
 GROUP BY s.Mutation_Gene, ct.Cancer_ID, ct.Cancer_Name
@@ -357,7 +362,8 @@ LIMIT 1;
 -- Prediction compared with the real diagnosis
 SELECT pr.Pancancer_Probability, pr.Prediction_Result, ct.Cancer_Name AS real_diagnosis, f.Feedback_Type
 FROM Predictions pr
-JOIN Diagnosis d ON d.Sample_ID = pr.Sample_ID
+JOIN Diagnosis_Samples ds ON ds.Sample_ID = pr.Sample_ID
+JOIN Diagnosis d ON d.Diagnosis_ID = ds.Diagnosis_ID
 JOIN Cancer_Types ct ON ct.Cancer_ID = d.Cancer_ID
 LEFT JOIN Prediction_Feedback f ON f.Prediction_ID = pr.Prediction_ID
 WHERE pr.Prediction_ID = @pid;
@@ -410,3 +416,10 @@ VALUES ('researcher1', 'other@decancer.demo', 'x', 'Test', 'User', 'researcher')
 -- i) Missing patient date of birth -> ERROR 1364 (NOT NULL constraint)
 INSERT INTO Patients (FirstName, LastName, Sex_Type_ID, Race_Type_ID)
 VALUES ('Test', 'No DOB', 1, 1);
+
+-- j) Link diagnosis to another patient's sample -> ERROR 45000 (ownership trigger)
+INSERT INTO Diagnosis_Samples (Diagnosis_ID, Sample_ID)
+VALUES (1, 2);
+
+-- k) Delete a sample linked to a diagnosis -> ERROR 1451 (ON DELETE RESTRICT)
+DELETE FROM Samples WHERE Sample_ID = 1;

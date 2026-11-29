@@ -1,6 +1,6 @@
 -- ============================================================
 -- Cancer Type Prediction System - database schema (MySQL 8.0.16+)
--- 13 tables, InnoDB, utf8mb4
+-- 14 tables, InnoDB, utf8mb4
 -- All patient names, photos, dates of birth and countries are synthetic.
 -- ============================================================
 
@@ -114,13 +114,13 @@ CREATE TABLE Samples (
   Chromosome              VARCHAR(5)  NULL,
   Mutant_Allele_Frequency DOUBLE      NULL,       -- percent (0-100), as in CancerSEEK
   CONSTRAINT uq_samples_code     UNIQUE (Sample_Code),
-  CONSTRAINT uq_samples_patient_sample UNIQUE (Patient_ID, Sample_ID),
   CONSTRAINT fk_samples_patient  FOREIGN KEY (Patient_ID)
     REFERENCES Patients(Patient_ID) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_samples_user     FOREIGN KEY (Uploaded_By)
     REFERENCES Users(User_ID) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT chk_samples_maf     CHECK (Mutant_Allele_Frequency IS NULL
                                         OR Mutant_Allele_Frequency BETWEEN 0 AND 100),
+  INDEX idx_samples_patient (Patient_ID),
   INDEX idx_samples_mut_gene (Mutation_Gene)
 ) ENGINE=InnoDB;
 
@@ -131,7 +131,6 @@ CREATE TABLE Diagnosis (
   Diagnosis_ID     INT AUTO_INCREMENT PRIMARY KEY,
   Patient_ID       INT          NOT NULL,
   Cancer_ID        INT          NOT NULL,
-  Sample_ID        INT          NULL,
   Diagnosis_Date   DATE         NULL,
   Cancer_Stage     VARCHAR(20)  NULL,          -- AJCC stage; NULL for Normal
   Histopathology   VARCHAR(255) NULL,
@@ -140,10 +139,88 @@ CREATE TABLE Diagnosis (
   CONSTRAINT fk_diag_patient FOREIGN KEY (Patient_ID)
     REFERENCES Patients(Patient_ID) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_diag_cancer  FOREIGN KEY (Cancer_ID)
-    REFERENCES Cancer_Types(Cancer_ID) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_diag_sample_patient FOREIGN KEY (Patient_ID, Sample_ID)
-    REFERENCES Samples(Patient_ID, Sample_ID) ON DELETE RESTRICT ON UPDATE CASCADE
+    REFERENCES Cancer_Types(Cancer_ID) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------
+-- 5a. Diagnosis_Samples (many-to-many link)
+-- ------------------------------------------------------------
+CREATE TABLE Diagnosis_Samples (
+  Diagnosis_ID INT NOT NULL,
+  Sample_ID    INT NOT NULL,
+  PRIMARY KEY (Diagnosis_ID, Sample_ID),
+  CONSTRAINT fk_diagnosis_samples_diagnosis FOREIGN KEY (Diagnosis_ID)
+    REFERENCES Diagnosis(Diagnosis_ID) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_diagnosis_samples_sample FOREIGN KEY (Sample_ID)
+    REFERENCES Samples(Sample_ID) ON DELETE RESTRICT ON UPDATE CASCADE,
+  INDEX idx_diagnosis_samples_sample (Sample_ID)
+) ENGINE=InnoDB;
+
+DELIMITER //
+CREATE TRIGGER trg_diagnosis_samples_patient_match_bi
+BEFORE INSERT ON Diagnosis_Samples
+FOR EACH ROW
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM Diagnosis d
+    JOIN Samples s ON s.Sample_ID = NEW.Sample_ID
+    WHERE d.Diagnosis_ID = NEW.Diagnosis_ID
+      AND d.Patient_ID = s.Patient_ID
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Diagnosis and sample must belong to the same patient';
+  END IF;
+END//
+
+CREATE TRIGGER trg_diagnosis_samples_patient_match_bu
+BEFORE UPDATE ON Diagnosis_Samples
+FOR EACH ROW
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM Diagnosis d
+    JOIN Samples s ON s.Sample_ID = NEW.Sample_ID
+    WHERE d.Diagnosis_ID = NEW.Diagnosis_ID
+      AND d.Patient_ID = s.Patient_ID
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Diagnosis and sample must belong to the same patient';
+  END IF;
+END//
+
+CREATE TRIGGER trg_diagnosis_patient_match_bu
+BEFORE UPDATE ON Diagnosis
+FOR EACH ROW
+BEGIN
+  IF NEW.Patient_ID <> OLD.Patient_ID AND EXISTS (
+    SELECT 1
+    FROM Diagnosis_Samples ds
+    JOIN Samples s ON s.Sample_ID = ds.Sample_ID
+    WHERE ds.Diagnosis_ID = OLD.Diagnosis_ID
+      AND s.Patient_ID <> NEW.Patient_ID
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Diagnosis patient cannot change while linked samples belong to another patient';
+  END IF;
+END//
+
+CREATE TRIGGER trg_sample_patient_match_bu
+BEFORE UPDATE ON Samples
+FOR EACH ROW
+BEGIN
+  IF NEW.Patient_ID <> OLD.Patient_ID AND EXISTS (
+    SELECT 1
+    FROM Diagnosis_Samples ds
+    JOIN Diagnosis d ON d.Diagnosis_ID = ds.Diagnosis_ID
+    WHERE ds.Sample_ID = OLD.Sample_ID
+      AND d.Patient_ID <> NEW.Patient_ID
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Sample patient cannot change while linked diagnoses belong to another patient';
+  END IF;
+END//
+DELIMITER ;
 
 -- ------------------------------------------------------------
 -- 6. Biomarkers (39 proteins, seeded in model feature order)

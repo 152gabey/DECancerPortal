@@ -82,9 +82,11 @@ steps to activate and run the database:
 Fresh installs include the `Audit_Log` table. For existing databases, apply the
 applicable migrations in order, including
 [migration 11](database/migrations/11_create_audit_log_table.sql) and
-[migration 12](database/migrations/12_calculate_age_from_collection_date.sql).
+[migration 12](database/migrations/12_calculate_age_from_collection_date.sql) and
+[migration 13](database/migrations/13_normalize_diagnosis_sample_links.sql).
 The table remains empty until the application writes audit events. Sample age
-is derived from the patient's birth date and required collection date.
+is derived from the patient's birth date and required collection date. Run the
+migrations' preflight queries separately before applying them.
 
 #### Verify the database connection
 

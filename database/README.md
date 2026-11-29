@@ -9,7 +9,7 @@ This directory contains MySQL initialization and data import scripts for the DEC
 
 **What it does:**
 - Creates the `decancer_portal` database (UTF-8 unicode support)
-- Defines 13 tables with appropriate data types and constraints:
+- Defines 14 tables with appropriate data types and constraints:
   - `Sex_Types` - Lookup table for sex values (Female, Male)
   - `Race_Types` - Lookup table for race values (8 categories from CSV data)
   - `Patients` - Patient demographic information (now uses foreign keys for sex and race)
@@ -18,6 +18,7 @@ This directory contains MySQL initialization and data import scripts for the DEC
   - `Audit_Log` - Audit events associated with staff accounts and affected records
   - `Samples` - Biosamples from patients; collection date is required and age at collection is calculated from the patient's date of birth and that date
   - `Diagnosis` - Cancer diagnoses and staging
+  - `Diagnosis_Samples` - Many-to-many links between diagnoses and samples
   - `Biomarkers` - Blood biomarker definitions
   - `Biomarker_Measurements` - Measured biomarker values per sample
   - `Predictions` - Model prediction results
@@ -40,13 +41,18 @@ This directory contains MySQL initialization and data import scripts for the DEC
 - `Samples.Collection_Date` and `Patients.Date_of_Birth` are required; age at collection is derived with `TIMESTAMPDIFF(YEAR, Date_of_Birth, Collection_Date)` rather than stored
 - `Diagnosis.Patient_ID` → `Patients.Patient_ID` (required)
 - `Diagnosis.Cancer_ID` → `Cancer_Types.Cancer_ID` (required)
-- `Diagnosis` (`Patient_ID`, `Sample_ID`) → `Samples` (`Patient_ID`, `Sample_ID`) (optional sample; the sample must belong to the diagnosis patient)
+- `Diagnosis_Samples.Diagnosis_ID` → `Diagnosis.Diagnosis_ID` (required; deleting a diagnosis removes its links)
+- `Diagnosis_Samples.Sample_ID` → `Samples.Sample_ID` (required; deleting a linked sample is restricted)
+- Database triggers ensure each linked diagnosis and sample belong to the same patient
 - `Biomarker_Measurements.Sample_ID` → `Samples.Sample_ID` (required)
 - `Audit_Log.Actor_User_ID` → `Users.User_ID` (optional; deleting a user retains the log and clears the user ID)
 
 `Audit_Log` records action type, affected entity, outcome, actor, and timestamp.
-It contains no change details and remains empty until application code writes
-audit events.
+`Actor_Username` is a historical snapshot of the username at the time of the
+event, not a copy intended to track the user's current username. This preserves
+the audit record if the username later changes or the user account is deleted.
+The table contains no change details and remains empty until application code
+writes audit events.
 
 **Run first:** Yes, before any data import
 
@@ -134,6 +140,10 @@ Creates `Audit_Log` for existing databases after the prior applicable migrations
 ### migrations/12_calculate_age_from_collection_date.sql
 Makes `Samples.Collection_Date` required and removes the stored `Age_At_Collection` column. Run its preflight query first; correct any missing dates, dates before birth, or stored-age mismatches before applying the `ALTER TABLE`.
 
+### migrations/13_normalize_diagnosis_sample_links.sql
+Creates `Diagnosis_Samples` for many-to-many diagnosis/sample links, copies existing non-null diagnosis sample references, then removes `Diagnosis.Sample_ID` and its composite foreign key. It adds a single-column `Samples.Patient_ID` index so the patient foreign key remains supported after dropping the old composite index. Run its preflight query separately first and resolve any patient/sample mismatches. The migration adds triggers to enforce same-patient ownership for new or changed links.
+Back up the database before applying this migration.
+
 ## Setup Instructions
 
 ### Using SQLTools (Recommended in VS Code)
@@ -198,13 +208,20 @@ After applying the prior applicable migrations through 11, run the preflight que
 mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/12_calculate_age_from_collection_date.sql
 ```
 
+After migration 12, run the preflight query in migration 13 separately. If it
+returns no rows, apply the migration:
+
+```bash
+mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/13_normalize_diagnosis_sample_links.sql
+```
+
 ## Data Characteristics
 
 - **Synthetic Data:** All patient names, photos, dates of birth, and countries are synthetically generated
 - **CancerSEEK Biomarkers:** Blood biomarker panel from Johns Hopkins CancerSEEK study
 - **Sample Size:** ~500 patients with ~1800 samples in total
 - **Coverage:** 8 cancer types plus healthy controls
-- **Mutations:** Representative mutation data for each sample
+- **Mutations:** Mutation data comes from the CancerSEEK dataset used for this project, where each sample has at most one recorded mutation; mutation attributes are therefore stored on `Samples`. If future data allows multiple mutations per sample, store them in a separate `Sample_Mutations` table with one row per mutation.
 - **Categorical Values:** Normalized sex and race values using lookup tables
 
 ## Schema Design Notes
