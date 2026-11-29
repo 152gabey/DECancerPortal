@@ -1,6 +1,7 @@
 <?php
 session_start();
 require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/audit.php';
 
 // Roles that are allowed to sign in. Patients are not on this list.
 $allowedRoles = ['oncologist', 'researcher', 'admin'];
@@ -28,11 +29,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['username'] = $user['Username'];
         $_SESSION['name']     = $user['FirstName'] . ' ' . $user['LastName'];
         $_SESSION['role']     = $user['Role'];
+        audit_log($db, 'login', 'user', $user['User_ID']);
 
         header('Location: index.php');
         exit;
     }
 
+    // Record the failed attempt: "denied" if the account exists but its role isn't allowed
+    $denied = $user && !in_array($user['Role'], $allowedRoles, true);
+    audit_log($db, 'login', 'user', $user['User_ID'] ?? null, $denied ? 'denied' : 'failure', $user['User_ID'] ?? null, $username);
+    
     // Wrong username, wrong password, disallowed role, and patients all get the same message
     $error = true;
 }
