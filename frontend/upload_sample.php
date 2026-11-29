@@ -23,12 +23,16 @@ foreach ($db->query('SELECT Biomarker_ID, Name, Unit FROM Biomarkers ORDER BY Bi
 }
 
 $fixedColumns    = ['Sample_Code', 'Collection_Date', 'Omega_Score']; // required
-$optionalColumns = ['Sample_Type'];                                  // may be left out
+$optionalColumns = ['Sample_Type',                                       // may be left out
+    'Mutation_Gene', 'Mutation_Type', 'Protein_Change', 'Coding_Change',
+    'Genomic_Change', 'Chromosome', 'Mutant_Allele_Frequency'];
+$mutationLimits  = ['Mutation_Gene' => 30, 'Mutation_Type' => 50, 'Protein_Change' => 50,
+    'Coding_Change' => 50, 'Genomic_Change' => 100, 'Chromosome' => 5];
 
 // ---- Download an example file (a header row plus one example row) ----
 if (isset($_GET['template'])) {
     $header = array_merge($fixedColumns, $optionalColumns, array_values($biomarkers));
-    $row    = array_merge(['SAMPLE-001', date('Y-m-d'), '0.5', 'Plasma'], array_fill(0, count($biomarkers), '1.0'));
+        $row    = array_merge(['SAMPLE-001', date('Y-m-d'), '0.5', 'Plasma', 'TP53', 'Missense', 'p.R175C', 'c.523C>T', '', '17', '0.03'], array_fill(0, count($biomarkers), '1.0'));
     header('Content-Type: text/plain; charset=utf-8');
     header('Content-Disposition: attachment; filename="sample_upload_template.txt"');
     echo implode("\t", $header) . "\n" . implode("\t", $row) . "\n";
@@ -149,6 +153,23 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
             if (mb_strlen($r['Sample_Type'] ?? '') > 50) {
                 $errors[] = "Line $line: Sample_Type must be 50 characters or fewer.";
             }
+                        // Optional mutation columns: each has a length limit, and a gene is needed if any other is filled in
+            foreach ($mutationLimits as $column => $limit) {
+                if (mb_strlen($r[$column] ?? '') > $limit) {
+                    $errors[] = "Line $line: $column must be $limit characters or fewer.";
+                }
+            }
+            $frequency = $r['Mutant_Allele_Frequency'] ?? '';
+            if ($frequency !== '' && (!is_numeric($frequency) || (float) $frequency < 0)) {
+                $errors[] = "Line $line: Mutant_Allele_Frequency must be a number of 0 or more.";
+            }
+            $otherMutation = false;
+            foreach (['Mutation_Type', 'Protein_Change', 'Coding_Change', 'Genomic_Change', 'Chromosome', 'Mutant_Allele_Frequency'] as $column) {
+                if (($r[$column] ?? '') !== '') { $otherMutation = true; }
+            }
+            if ($otherMutation && ($r['Mutation_Gene'] ?? '') === '') {
+                $errors[] = "Line $line: Mutation_Gene is required when other mutation columns are filled in.";
+            }
             foreach ($biomarkers as $name) {
                 if (!is_numeric($r[$name]) || (float) $r[$name] < 0) {
                     $errors[] = "Line $line: \"$name\" must be a number of 0 or more.";
@@ -162,8 +183,9 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$errors) {
         try {
             $db->beginTransaction();
-            $insSample = $db->prepare('INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Omega_Score)
-                VALUES (?, ?, ?, ?, ?, ?)');
+            $insSample = $db->prepare('INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Omega_Score,
+                    Mutation_Gene, Mutation_Type, Protein_Change, Coding_Change, Genomic_Change, Chromosome, Mutant_Allele_Frequency)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $insValue  = $db->prepare('INSERT INTO Biomarker_Measurements (Sample_ID, Biomarker_ID, Value) VALUES (?, ?, ?)');
 
             foreach ($rows as [$line, $r]) {
@@ -174,6 +196,13 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $r['Collection_Date'],
                     ($r['Sample_Type'] ?? '') !== '' ? $r['Sample_Type'] : null,
                     (float) $r['Omega_Score'],
+                    ($r['Mutation_Gene'] ?? '') !== '' ? $r['Mutation_Gene'] : null,
+                    ($r['Mutation_Type'] ?? '') !== '' ? $r['Mutation_Type'] : null,
+                    ($r['Protein_Change'] ?? '') !== '' ? $r['Protein_Change'] : null,
+                    ($r['Coding_Change'] ?? '') !== '' ? $r['Coding_Change'] : null,
+                    ($r['Genomic_Change'] ?? '') !== '' ? $r['Genomic_Change'] : null,
+                    ($r['Chromosome'] ?? '') !== '' ? $r['Chromosome'] : null,
+                    ($r['Mutant_Allele_Frequency'] ?? '') !== '' ? (float) $r['Mutant_Allele_Frequency'] : null,
                 ]);
                 $sampleId = (int) $db->lastInsertId();
                 foreach ($biomarkers as $biomarkerId => $name) {
@@ -237,7 +266,7 @@ include __DIR__ . '/includes/header.php';
           <div class="field"><label for="datafile">Data file</label><input id="datafile" name="datafile" type="file" accept=".txt,.tsv" required></div>
         </div>
 
-        <p class="muted-text">The first row must list these column names: <strong>Sample_Code, Collection_Date, Omega_Score</strong> (collection date in YYYY-MM-DD format), optionally <strong>Sample_Type</strong>, then the <?= count($biomarkers) ?> protein columns named exactly as in the template (for example <em>AFP (pg/ml)</em>). Age at collection is calculated from the patient's date of birth and collection date.</p>
+        <p class="muted-text">The first row must list these column names: <strong>Sample_Code, Collection_Date, Omega_Score</strong> (collection date in YYYY-MM-DD format), optionally <strong>Sample_Type</strong> and the mutation columns (<strong>Mutation_Gene, Mutation_Type, Protein_Change, Coding_Change, Genomic_Change, Chromosome, Mutant_Allele_Frequency</strong>), then the <?= count($biomarkers) ?> protein columns named exactly as in the template (for example <em>AFP (pg/ml)</em>). Age at collection is calculated from the patient's date of birth and collection date.</p>
 
         <div class="form-actions">
           <button class="button" type="submit">Upload file</button>
