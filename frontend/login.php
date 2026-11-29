@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['name']     = $user['FirstName'] . ' ' . $user['LastName'];
         $_SESSION['role']     = $user['Role'];
 
-        header('Location: whoami.php');
+        header('Location: index.php');
         exit;
     }
 

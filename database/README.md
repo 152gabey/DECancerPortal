@@ -11,10 +11,12 @@ This directory contains MySQL initialization and data import scripts for the DEC
 ### 00_init_database_v1.sql
 **Purpose:** Creates the database schema and table structure
 
+**Warning:** This script drops and recreates `decancer_portal`. Run it only for a fresh or disposable database; it deletes existing data in that database.
+
 **What it does:**
 - Creates the `decancer_portal` database (UTF-8 unicode support)
 - Defines 14 tables with appropriate data types and constraints:
-  - `Sex_Types` - Lookup table for sex values (Female, Male)
+  - `Sex_Types` - Lookup table for sex values (Female, Male, Other)
   - `Race_Types` - Lookup table for race values (8 categories from CSV data)
   - `Patients` - Patient demographic information (now uses foreign keys for sex and race)
   - `Cancer_Types` - Supported cancer types
@@ -72,6 +74,7 @@ writes audit events.
 - Sample SELECT queries demonstrating data relationships
 - Useful for testing the database connection
 - Reference queries for common operations
+- Prediction query 6 returns 835 rows only after the optional `03_import_predictions.sql` demo data is loaded; with only the base data import, it returns no rows.
 
 **Run:** Optional, after `01_data_import_v1.sql` for testing
 

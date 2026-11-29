@@ -79,6 +79,8 @@ steps to activate and run the database:
 7. Optionally run [database/03_import_predictions.sql](database/03_import_predictions.sql) after the data import to load precomputed demo predictions; it is not needed to run new predictions.
    **Warning:** It replaces existing predictions and cascades deletion of their scores and feedback. Only run it on a demo/test database if you are okay losing those records.
 
+> **Warning:** `database/00_init_database_v1.sql` drops and recreates `decancer_portal`. Run it only when setting up a fresh or disposable database.
+
 Fresh installs include the `Audit_Log` table. For existing databases, apply the
 applicable migrations in order, including
 [migration 11](database/migrations/11_create_audit_log_table.sql) and
@@ -165,6 +167,12 @@ After importing `01_data_import_v1.sql`, these demo accounts are ready to use:
 
 These credentials are for local demonstration only. Do not reuse them or expose
 the seeded database on a public network in a production environment.
+
+### User manual and test report
+
+See the [portal user manual](frontend/FRONTEND_README.md) for staff workflows,
+role differences, and troubleshooting. Test results are recorded in
+[docs/test_report.md](docs/test_report.md).
 
 ### 6. Generate predictions using the CLI tool (Optional)
 

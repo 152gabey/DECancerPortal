@@ -24,12 +24,12 @@ UNION ALL SELECT 'Prediction_Scores', COUNT(*) FROM Prediction_Scores
 UNION ALL SELECT 'Prediction_Feedback', COUNT(*) FROM Prediction_Feedback
 UNION ALL SELECT 'Audit_Log', COUNT(*) FROM Audit_Log;
 -- Expected (14 rows, Audit_Log is 0 before application events are logged):
---   ('Sex_Types', 2)
+--   ('Sex_Types', 3)
 --   ('Race_Types', 8)
 --   ('Cancer_Types', 9)
 --   ('Biomarkers', 39)
 --   ('Patients', 1803)
---   ('Users', 4)
+--   ('Users', 2)
 --   ('Samples', 1803)
 --   ('Diagnosis', 1803)
 --   ('Diagnosis_Samples', 1803)
@@ -178,8 +178,9 @@ JOIN Sex_Types st ON pa.sex_type_id = st.sex_type_id
 JOIN Cancer_types c ON c.cancer_id = ps.cancer_id
 ORDER BY likelihood DESC
 ;
--- Expected 835 rows, first:
+-- Expected after importing 03_import_predictions.sql: 835 rows, first:
 -- ('PANCA 1025 PLS 1', 'Xavier', 'Mans', 'Caucasian', 'Male',  79, 'KRAS', 'Pancreas', 0.8833333333333333, 'CA 15-3', 0.13842009219631207)
+-- Expected after importing only 01_data_import_v1.sql: no rows (no predictions yet).
 
 -- ------------------------------------------------------------
 -- 7. Model input: the 39 protein values of one sample, in model order
@@ -197,10 +198,16 @@ ORDER BY m.Biomarker_ID;
 -- ------------------------------------------------------------
 -- 8. Model input: Race, Sex, Omega score and Age of the same sample
 -- ------------------------------------------------------------
-SELECT p.Race_Type_ID AS Race, p.Sex_Type_ID AS Sex, s.Omega_Score AS omega_score,
+SELECT FIELD(rt.Race_Name,
+             'Asian', 'Black', 'Black/Hispanic', 'Caucasian',
+             'Caucasian/Hispanic', 'Hispanic', 'Other', 'Unknown') - 1 AS Race,
+       FIELD(st.Sex_Name, 'Female', 'Male') - 1 AS Sex,
+       s.Omega_Score AS omega_score,
        TIMESTAMPDIFF(YEAR, p.Date_of_Birth, s.Collection_Date) AS age
 FROM Samples s
 JOIN Patients p ON p.Patient_ID = s.Patient_ID
+JOIN Race_Types rt ON rt.Race_Type_ID = p.Race_Type_ID
+JOIN Sex_Types st ON st.Sex_Type_ID = p.Sex_Type_ID
 WHERE s.Sample_Code = 'CRC 456 PLS 1';
 -- Expected (1 row):
 --   (3.0, 0.0, 2.45, 59)
