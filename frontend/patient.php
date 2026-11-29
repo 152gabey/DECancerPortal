@@ -3,6 +3,7 @@ $pageTitle = 'Patient';
 $activePage = 'patients';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/audit.php';
 
 $db = getDb();
 
@@ -33,6 +34,7 @@ if (!$patient) {
 }
 $name = $patient['FirstName'] . ' ' . $patient['LastName'];
 $pageTitle = $name;
+audit_log($db, 'view_patient', 'patient', $id);
 
 // 2. Their most recent diagnosis
 $stmt = $db->prepare('SELECT d.Cancer_Stage, d.Diagnosis_Date, d.Histopathology, d.Treatment, d.Diagnosis_Status, ct.Cancer_Name

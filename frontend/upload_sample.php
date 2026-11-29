@@ -5,6 +5,7 @@ $pageTitle  = 'Bulk upload samples';
 $activePage = 'samples';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/audit.php';
 
 function h($value): string
 {
@@ -181,11 +182,13 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $savedIds[] = $sampleId;
             }
             $db->commit();
+            audit_log($db, 'upload_samples', 'patient', $patientId);
         } catch (Throwable $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
             $savedIds = [];
+            audit_log($db, 'upload_samples', 'patient', $patientId, 'failure');
             $errors[] = 'The database refused the data, so nothing was saved. (' . $e->getMessage() . ')';
         }
     }

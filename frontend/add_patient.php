@@ -3,6 +3,7 @@ $pageTitle = 'Add a patient';
 $activePage = 'patients';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/audit.php';
 
 date_default_timezone_set('Australia/Sydney');
 
@@ -78,8 +79,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $old['country'] !== '' ? $old['country'] : null,
         ]);
 
-        header('Location: patient.php?id=' . (int) $db->lastInsertId());
-        exit;
+        $newId = (int) $db->lastInsertId();
+        audit_log($db, 'add_patient', 'patient', $newId);
+        header('Location: patient.php?id=' . $newId);        exit;
     }
 }
 
