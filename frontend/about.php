@@ -34,8 +34,8 @@ include __DIR__ . '/includes/header.php';
         <ol class="steps">
           <li><strong>Find or add a patient.</strong> Open <a href="patients.php">Patients</a> to search the records, or add a new patient.</li>
           <li><strong>Look at their blood results.</strong> A patient's page shows each sample and compares every protein with the average of cancer-free patients.</li>
-          <li><strong>Save a sample.</strong> On <a href="samples.php">Samples</a>, enter the sample details and 39 biomarker values (or import a CSV). For several samples, open the patient's page and use the bulk TSV upload.</li>
-          <li><strong>Run a prediction.</strong> After saving, follow the link to <a href="predict.php">Predictions</a>. The generated Sample_ID is filled in; you can also start from a sample's Predict link on the patient page.</li>
+          <li><strong>Save a sample.</strong> On <a href="samples.php">Samples</a>, enter the sample details and 39 biomarker values, or import a single-sample CSV. For several samples, open the patient's page and use the bulk TSV upload. Saving creates a Sample_ID and opens <a href="predict.php">Predictions</a> with that ID filled in.</li>
+          <li><strong>Run a prediction.</strong> On Predictions, click <strong>Run prediction</strong>. To predict an existing sample, use its <strong>Predict</strong> link on the patient's page; its Sample_ID will be filled in automatically.</li>
           <li><strong>Read the result and give feedback.</strong> The portal shows pancancer and cancer-specific scores; you can submit one feedback response for each prediction. These are research outputs, not a clinical diagnosis.</li>
           <li><strong>Explore patterns.</strong> The <a href="index.php">Dashboard</a> shows how a chosen protein differs between cancer types.</li>
         </ol>

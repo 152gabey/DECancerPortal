@@ -149,10 +149,10 @@ include __DIR__ . '/includes/header.php';
 ?>
       <section class="card model-intro">
         <div>
-          <span class="badge">Held-out test set · 20%</span>
+          <span class="badge">MODEL EVALUATION</span>
           <h2>Random Forest model evaluation</h2>
         </div>
-        <p>The CancerSEEK dataset contains 1,817 records. 80% (1,453 records) were used for training and 20% (364 records) were held out for testing. The results below are test-set results only.</p>
+        <p>The CancerSEEK dataset contains 1,817 records. 80% were used for training and 20% were held out for testing. The results below are test-set results only.</p>
         <p class="muted-text">Inputs: 39 protein biomarkers, age, sex, race and the &Omega; score. This is exploratory research output, not a clinical diagnostic tool.</p>
       </section>
 
@@ -163,17 +163,17 @@ include __DIR__ . '/includes/header.php';
       <section class="card model-selector">
         <div>
           <h2>Results by cancer type</h2>
-          <p class="muted-text">Select a model to view its ROC curve and confusion matrix.</p>
+          <p class="muted-text">Choose a cancer type to update its ROC curve and confusion matrix.</p>
         </div>
         <form action="model.php" method="get" class="model-selector-form">
           <label for="model-select">Cancer type
-            <select id="model-select" name="model">
+            <select id="model-select" name="model" aria-label="Select cancer type">
               <?php foreach ($modelResults as $key => $result): ?>
                 <option value="<?= modelHtml($key) ?>"<?= $key === $selectedKey ? ' selected' : '' ?>><?= modelHtml($result['name']) ?></option>
               <?php endforeach; ?>
             </select>
           </label>
-          <button class="button" type="submit">Show results</button>
+          <noscript><button class="button" type="submit">Show results</button></noscript>
         </form>
       </section>
 
@@ -312,4 +312,9 @@ include __DIR__ . '/includes/header.php';
         </div>
       </section>
 
+<script>
+  document.getElementById('model-select').addEventListener('change', function () {
+    this.form.requestSubmit();
+  });
+</script>
 <?php include __DIR__ . '/includes/footer.php'; ?>
