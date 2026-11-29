@@ -85,7 +85,7 @@ $filtered = ($q !== '' || $cancer !== '' || $stage !== '' || $sex !== '');
 
 include __DIR__ . '/includes/header.php';
 ?>
-      <form class="card toolbar" action="patients.php" method="get" role="search">
+      <form class="card toolbar" id="patient-form" action="patients.php" method="get" role="search">
         <input type="search" name="search" autocomplete="off" value="<?= h($q) ?>" placeholder="Search by name or patient ID" aria-label="Search by name or patient ID">
         <select name="cancer" aria-label="Cancer type">
           <option value="">All cancer types</option>
@@ -106,12 +106,12 @@ include __DIR__ . '/includes/header.php';
           <?php endforeach; ?>
         </select>
         <button class="button" type="submit">Search</button>
-        <?php if ($filtered): ?><a class="text-link" href="patients.php">Clear</a><?php endif; ?>
+        <a class="text-link" id="clear-filters" href="patients.php"<?= $filtered ? '' : ' style="display:none"' ?>>Clear</a>
       </form>
 
       <p><a class="button" href="add_patient.php">Add a new patient</a></p>
 
-      <section>
+      <section id="patient-results">
         <div class="section-head">
           <h2>All patients</h2>
           <span class="muted-text">Showing <?= number_format($first) ?>&ndash;<?= number_format($last) ?> of <?= number_format($total) ?></span>
@@ -159,4 +159,58 @@ include __DIR__ . '/includes/header.php';
         </nav>
       </section>
 
+  <script>
+  // 1. Grab the parts of the page we need
+  const form    = document.getElementById('patient-form');
+  const results = document.getElementById('patient-results');
+  const clear   = document.getElementById('clear-filters');
+  let timer;            // used to wait a moment after each keypress
+  let requestCount = 0; // used to ignore answers that arrive late
+
+  // 2. Build the address for the current search and filters, e.g. patients.php?search=smith&sex=Male
+  function searchUrl() {
+    const params = new URLSearchParams(new FormData(form));
+    const anyFilter = Array.from(params.values()).some(function (v) { return v !== ''; });
+    clear.style.display = anyFilter ? '' : 'none';
+    return 'patients.php?' + params.toString();
+  }
+
+  // 3. Ask the server for that page in the background, then swap in just the results
+  function loadResults(url) {
+    const thisRequest = ++requestCount;
+    results.style.opacity = '0.5';
+    fetch(url)
+      .then(function (response) { return response.text(); })
+      .then(function (html) {
+        if (thisRequest !== requestCount) { return; }   // a newer search has started, ignore this one
+        const page = new DOMParser().parseFromString(html, 'text/html');
+        results.innerHTML = page.getElementById('patient-results').innerHTML;
+        history.replaceState(null, '', url);
+      })
+      .catch(function () { window.location.href = url; }) // if anything goes wrong, do a normal page load
+      .finally(function () { if (thisRequest === requestCount) { results.style.opacity = '1'; } });
+  }
+
+  // 4. When to search: while typing (after a short pause), when a dropdown changes, or on Enter
+  form.querySelector('input[name="search"]').addEventListener('input', function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () { loadResults(searchUrl()); }, 300);
+  });
+  form.querySelectorAll('select').forEach(function (select) {
+    select.addEventListener('change', function () { loadResults(searchUrl()); });
+  });
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    loadResults(searchUrl());
+  });
+
+  // 5. The page-number links should also load without a full reload
+  results.addEventListener('click', function (event) {
+    const link = event.target.closest('.pager a');
+    if (link) {
+      event.preventDefault();
+      loadResults(link.href);
+    }
+  });
+</script>
 <?php include __DIR__ . '/includes/footer.php'; ?>
