@@ -15,7 +15,7 @@ function h($value): string            // makes text safe to print inside HTML
 // 1. Which patient? The number after "?id=" in the address
 $id = (int) ($_GET['id'] ?? 0);
 
-$stmt = $db->prepare('SELECT p.Patient_ID, p.FirstName, p.LastName, p.Date_of_Birth, st.Sex_Name AS Sex, rt.Race_Name AS Race, p.Country,
+$stmt = $db->prepare('SELECT p.Patient_ID, p.FirstName, p.LastName, p.Date_of_Birth, p.Photo, st.Sex_Name AS Sex, rt.Race_Name AS Race, p.Country,
         TIMESTAMPDIFF(YEAR, p.Date_of_Birth, CURDATE()) AS Age
     FROM Patients p
     LEFT JOIN Sex_Types st ON st.Sex_Type_ID = p.Sex_Type_ID
@@ -109,7 +109,11 @@ include __DIR__ . '/includes/header.php';
       <p><a class="text-link" href="patients.php">&larr; All patients</a></p>
       <div class="patient">
         <section class="card profile">
-          <span class="avatar xl"><?= h($initials) ?></span>
+          <?php if ($patient['Photo']): ?>
+              <img class="avatar xl" src="photo.php?id=<?= (int) $patient['Patient_ID'] ?>" alt="Photo of <?= h($name) ?>">
+            <?php else: ?>
+              <span class="avatar xl"><?= h($initials) ?></span>
+            <?php endif; ?>
           <h2><?= h($name) ?></h2>
           <p class="muted-text">Patient ID <?= (int) $patient['Patient_ID'] ?></p>
           <dl class="dl">

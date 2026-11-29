@@ -65,3 +65,6 @@ Thumbs.db
 .env
 .vscodefrontend/includes/config.php
 frontend/includes/config.php
+
+# Patient photos uploaded through the website (private data)
+uploads/

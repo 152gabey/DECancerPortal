@@ -62,14 +62,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Country must be 60 characters or fewer.';
     }
 
+        // Optional photo: must be a real JPEG, PNG or WebP image, up to 2 MB
+    $photoExt = null;
+    $photoName = null;
+    $photo = $_FILES['photo'] ?? null;
+    if ($photo && $photo['error'] !== UPLOAD_ERR_NO_FILE) {
+        if ($photo['error'] === UPLOAD_ERR_INI_SIZE || $photo['error'] === UPLOAD_ERR_FORM_SIZE || $photo['size'] > 2 * 1024 * 1024) {
+            $errors[] = 'The photo is too large. The maximum is 2 MB.';
+        } elseif ($photo['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($photo['tmp_name'])) {
+            $errors[] = 'The photo could not be uploaded. Please try again.';
+        } else {
+            $info  = @getimagesize($photo['tmp_name']);   // reads the real image, not just the file name
+            $types = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'];
+            if (!$info || !isset($types[$info[2]])) {
+                $errors[] = 'The photo must be a JPEG, PNG or WebP image.';
+            } elseif ($info[0] > 6000 || $info[1] > 6000) {
+                $errors[] = 'The photo is too large in pixels (maximum 6000 x 6000).';
+            } else {
+                $photoExt = $types[$info[2]];
+            }
+        }
+    }
+
+    // Save the photo under a random name (only if everything above passed)
+    if (!$errors && $photoExt !== null) {
+        $dir = __DIR__ . '/../uploads/patient_photos';
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        $photoName = bin2hex(random_bytes(16)) . '.' . $photoExt;
+        if (!move_uploaded_file($photo['tmp_name'], $dir . '/' . $photoName)) {
+            $photoName = null;
+            $errors[] = 'The photo could not be saved on the server.';
+        }
+    }
+
     // 3. If everything is fine, save the patient and open their page
     if (!$errors) {
         // The table stores the ID of the chosen sex and race, so look those up from the names
         $sexId  = array_search($old['sex'], $sexOptions, true);
         $raceId = array_search($old['race'], $raceOptions, true);
 
-        $stmt = $db->prepare('INSERT INTO Patients (FirstName, LastName, Date_of_Birth, Sex_Type_ID, Race_Type_ID, Country, Created_Date)
-            VALUES (?, ?, ?, ?, ?, ?, NOW())');
+        $stmt = $db->prepare('INSERT INTO Patients (FirstName, LastName, Date_of_Birth, Sex_Type_ID, Race_Type_ID, Country, Photo, Created_Date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NOW())');
         $stmt->execute([
             $old['first_name'],
             $old['last_name'],
@@ -77,6 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sexId,
             $raceId,
             $old['country'] !== '' ? $old['country'] : null,
+            $photoName,
         ]);
 
         $newId = (int) $db->lastInsertId();
@@ -89,7 +125,7 @@ include __DIR__ . '/includes/header.php';
 ?>
       <p><a class="text-link" href="patients.php">&larr; All patients</a></p>
 
-      <form class="card form" action="add_patient.php" method="post" novalidate>
+      <form class="card form" action="add_patient.php" method="post" enctype="multipart/form-data" novalidate>
         <h2>New patient</h2>
         <p class="muted-text">Create a record for a new patient. You can run a prediction for them afterwards.</p>
 
@@ -120,6 +156,7 @@ include __DIR__ . '/includes/header.php';
             </select>
           </div>
           <div class="field"><label for="country">Country (optional)</label><input id="country" name="country" type="text" maxlength="60" value="<?= h($old['country']) ?>"></div>
+          <div class="field"><label for="photo">Photo (optional)</label><input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
         </div>
 
         <div class="form-actions">
