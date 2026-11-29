@@ -43,9 +43,12 @@ $stmt->execute([$id]);
 $diagnosis = $stmt->fetch();
 
 // 3. Their samples, newest first
-$stmt = $db->prepare('SELECT Sample_ID, Sample_Code, Collection_Date, Sample_Type, Age_At_Collection, Omega_Score
-    FROM Samples WHERE Patient_ID = ?
-    ORDER BY Collection_Date DESC, Sample_ID DESC');
+$stmt = $db->prepare('SELECT s.Sample_ID, s.Sample_Code, s.Collection_Date, s.Sample_Type,
+        TIMESTAMPDIFF(YEAR, p.Date_of_Birth, s.Collection_Date) AS Calculated_Age, s.Omega_Score
+    FROM Samples s
+    JOIN Patients p ON p.Patient_ID = s.Patient_ID
+    WHERE s.Patient_ID = ?
+    ORDER BY s.Collection_Date DESC, s.Sample_ID DESC');
 $stmt->execute([$id]);
 $samples = $stmt->fetchAll();
 
@@ -181,7 +184,7 @@ include __DIR__ . '/includes/header.php';
                       <td><?= h($s['Sample_Code'] ?? '–') ?></td>
                       <td><?= $s['Collection_Date'] ? h(date('j M Y', strtotime($s['Collection_Date']))) : '–' ?></td>
                       <td><?= h($s['Sample_Type'] ?: '–') ?></td>
-                      <td><?= h($s['Age_At_Collection']) ?></td>
+                      <td><?= h($s['Calculated_Age']) ?></td>
                       <td><?= h(number_format((float) $s['Omega_Score'], 2)) ?></td>
                     </tr>
                   <?php endforeach; ?>

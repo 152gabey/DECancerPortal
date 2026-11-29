@@ -143,7 +143,8 @@ def get_sample_inputs(connection, sample_code: str) -> list[float]:
         proteins = cur.fetchall()
 
         cur.execute(f"""
-        SELECT p.Race_Type_ID AS Race, p.Sex_Type_ID AS Sex, s.Omega_Score AS omega_score, s.Age_At_Collection AS age
+        SELECT p.Race_Type_ID AS Race, p.Sex_Type_ID AS Sex, s.Omega_Score AS omega_score,
+               TIMESTAMPDIFF(YEAR, p.Date_of_Birth, s.Collection_Date) AS age
         FROM Samples s
         JOIN Patients p ON p.Patient_ID = s.Patient_ID
         WHERE s.Sample_Code = '{sample_code}';

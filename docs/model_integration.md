@@ -90,7 +90,9 @@ terminal and returns a generic database error to the client.
 
 `run_prediction` first verifies that the requested `Sample_ID` exists.
 The service then loads the 39 biomarker measurements ordered by `Biomarker_ID`,
-plus the patient's race, sex, omega score, and age. The resulting 43 values are
+plus the patient's race, sex, omega score, and age at collection. Age is
+calculated from the patient's `Date_of_Birth` and the sample's required
+`Collection_Date`; it is not stored separately. The resulting 43 values are
 arranged in the same order used by training:
 
 1. Biomarkers 1 through 39

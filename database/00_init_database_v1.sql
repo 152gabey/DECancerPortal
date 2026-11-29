@@ -103,9 +103,8 @@ CREATE TABLE Samples (
   Sample_Code             VARCHAR(30) NULL,       -- Optional external identifier
   Patient_ID              INT         NOT NULL,
   Uploaded_By             INT         NOT NULL,
-  Collection_Date         DATE        NULL,
+  Collection_Date         DATE        NOT NULL,
   Sample_Type             VARCHAR(50) NULL,
-  Age_At_Collection       INT         NOT NULL,   -- model input: Age
   Omega_Score             DOUBLE      NOT NULL,   -- model input: Ω score
   Mutation_Gene           VARCHAR(30) NULL,
   Mutation_Type           VARCHAR(50) NULL,
@@ -120,7 +119,6 @@ CREATE TABLE Samples (
     REFERENCES Patients(Patient_ID) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_samples_user     FOREIGN KEY (Uploaded_By)
     REFERENCES Users(User_ID) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT chk_samples_age     CHECK (Age_At_Collection BETWEEN 0 AND 120),
   CONSTRAINT chk_samples_maf     CHECK (Mutant_Allele_Frequency IS NULL
                                         OR Mutant_Allele_Frequency BETWEEN 0 AND 100),
   INDEX idx_samples_mut_gene (Mutation_Gene)

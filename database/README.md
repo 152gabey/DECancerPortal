@@ -16,7 +16,7 @@ This directory contains MySQL initialization and data import scripts for the DEC
   - `Cancer_Types` - Supported cancer types
   - `Users` - Staff accounts (researcher, oncologist, admin roles; no patient login)
   - `Audit_Log` - Audit events associated with staff accounts and affected records
-  - `Samples` - Biosamples from patients
+  - `Samples` - Biosamples from patients; collection date is required and age at collection is calculated from the patient's date of birth and that date
   - `Diagnosis` - Cancer diagnoses and staging
   - `Biomarkers` - Blood biomarker definitions
   - `Biomarker_Measurements` - Measured biomarker values per sample
@@ -37,6 +37,7 @@ This directory contains MySQL initialization and data import scripts for the DEC
 - Patient clinical records remain separate from staff login accounts
 - `Samples.Patient_ID` → `Patients.Patient_ID` (required)
 - `Samples.Sample_ID` is the generated identifier used for predictions; `Samples.Sample_Code` is an optional, unique external code
+- `Samples.Collection_Date` and `Patients.Date_of_Birth` are required; age at collection is derived with `TIMESTAMPDIFF(YEAR, Date_of_Birth, Collection_Date)` rather than stored
 - `Diagnosis.Patient_ID` → `Patients.Patient_ID` (required)
 - `Diagnosis.Cancer_ID` → `Cancer_Types.Cancer_ID` (required)
 - `Diagnosis` (`Patient_ID`, `Sample_ID`) → `Samples` (`Patient_ID`, `Sample_ID`) (optional sample; the sample must belong to the diagnosis patient)
@@ -130,6 +131,9 @@ Ensures a diagnosis can reference only a sample belonging to the same patient. B
 ### migrations/11_create_audit_log_table.sql
 Creates `Audit_Log` for existing databases after the prior applicable migrations have been applied. It adds the same audit table defined in `00_init_database_v1.sql`; it does not add PHP event logging by itself.
 
+### migrations/12_calculate_age_from_collection_date.sql
+Makes `Samples.Collection_Date` required and removes the stored `Age_At_Collection` column. Run its preflight query first; correct any missing dates, dates before birth, or stored-age mismatches before applying the `ALTER TABLE`.
+
 ## Setup Instructions
 
 ### Using SQLTools (Recommended in VS Code)
@@ -188,11 +192,17 @@ mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/11_create_audit_log_t
 
 The table stores audit events only after the application is updated to insert them.
 
+After applying the prior applicable migrations through 11, run the preflight query in migration 12 separately. If it returns no rows, apply the migration:
+
+```bash
+mysql -h 127.0.0.1 -u root -p decancer_portal < migrations/12_calculate_age_from_collection_date.sql
+```
+
 ## Data Characteristics
 
 - **Synthetic Data:** All patient names, photos, dates of birth, and countries are synthetically generated
 - **CancerSEEK Biomarkers:** Blood biomarker panel from Johns Hopkins CancerSEEK study
-- **Sample Size:** ~500 patients with ~1800 biosamples total
+- **Sample Size:** ~500 patients with ~1800 samples in total
 - **Coverage:** 8 cancer types plus healthy controls
 - **Mutations:** Representative mutation data for each sample
 - **Categorical Values:** Normalized sex and race values using lookup tables

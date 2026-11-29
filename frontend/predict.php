@@ -225,7 +225,6 @@ $old = [
     'sample_code' => '',
     'collection_date' => '',
     'sample_type' => 'Plasma',
-    'age_at_collection' => '',
     'omega_score' => '',
     'saved_sample_id' => (string) ($_GET['sample_id'] ?? ''),
     'feedback_type' => '',
@@ -362,16 +361,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Sample type must be 50 characters or fewer.';
         }
 
-        $age = filter_var($old['age_at_collection'], FILTER_VALIDATE_INT);
-        if ($age === false || $age < 0 || $age > 120) {
-            $errors[] = 'Age at collection must be a whole number from 0 to 120.';
-        }
         if ($old['omega_score'] === '' || !is_numeric($old['omega_score']) || !is_finite((float) $old['omega_score'])) {
             $errors[] = 'Enter a valid numeric omega score.';
         }
 
         $collectionDate = null;
-        if ($old['collection_date'] !== '') {
+        if ($old['collection_date'] === '') {
+            $errors[] = 'Enter a collection date.';
+        } else {
             $date = DateTimeImmutable::createFromFormat('!Y-m-d', $old['collection_date']);
             if (!$date || $date->format('Y-m-d') !== $old['collection_date']) {
                 $errors[] = 'Enter a valid collection date.';
@@ -415,7 +412,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$errors) {
             $patient = $db->prepare(
-                'SELECT st.Sex_Name, rt.Race_Name
+                'SELECT p.Date_of_Birth, st.Sex_Name, rt.Race_Name
                  FROM Patients p
                  JOIN Sex_Types st ON st.Sex_Type_ID = p.Sex_Type_ID
                  JOIN Race_Types rt ON rt.Race_Type_ID = p.Race_Type_ID
@@ -425,6 +422,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $patientDetails = $patient->fetch();
             if (!$patientDetails) {
                 $errors[] = 'That Patient_ID was not found. Find an existing patient in the Patients section.';
+            } elseif ($collectionDate < $patientDetails['Date_of_Birth']) {
+                $errors[] = 'Collection date cannot be before the patient\'s date of birth.';
             } elseif (!in_array($patientDetails['Sex_Name'], ['Female', 'Male'], true)
                 || !in_array($patientDetails['Race_Name'], [
                     'Asian', 'Black', 'Black/Hispanic', 'Caucasian',
@@ -439,8 +438,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Save the sample and its 39 measurements atomically.
                 $db->beginTransaction();
                 $insertSample = $db->prepare(
-                    'INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Age_At_Collection, Omega_Score)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Sample_Type, Omega_Score)
+                     VALUES (?, ?, ?, ?, ?, ?)'
                 );
                 $insertSample->execute([
                     $old['sample_code'] !== '' ? $old['sample_code'] : null,
@@ -448,7 +447,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     (int) $_SESSION['user_id'],
                     $collectionDate,
                     $old['sample_type'] !== '' ? $old['sample_type'] : null,
-                    $age,
                     (float) $old['omega_score'],
                 ]);
                 $sampleId = (int) $db->lastInsertId();
@@ -533,9 +531,8 @@ include __DIR__ . '/includes/header.php';
             <small>Look up the patient in <a href="patients.php">Patients</a>. Sex and race are read from their record.</small>
           </div>
           <div class="field"><label for="sample_code">Sample code (optional)</label><input id="sample_code" name="sample_code" type="text" maxlength="30" value="<?= h($old['sample_code']) ?>"><small>Leave blank if there is no external code. The generated Sample_ID is used for prediction.</small></div>
-          <div class="field"><label for="collection_date">Collection date (optional)</label><input id="collection_date" name="collection_date" type="date" max="<?= date('Y-m-d') ?>" value="<?= h($old['collection_date']) ?>"></div>
+          <div class="field"><label for="collection_date">Collection date</label><input id="collection_date" name="collection_date" type="date" max="<?= date('Y-m-d') ?>" value="<?= h($old['collection_date']) ?>" required></div>
           <div class="field"><label for="sample_type">Sample type</label><input id="sample_type" name="sample_type" type="text" maxlength="50" value="<?= h($old['sample_type']) ?>" placeholder="Plasma"></div>
-          <div class="field"><label for="age_at_collection">Age at collection</label><input id="age_at_collection" name="age_at_collection" type="number" min="0" max="120" step="1" value="<?= h($old['age_at_collection']) ?>" required></div>
           <div class="field"><label for="omega_score">&Omega; score</label><input id="omega_score" name="omega_score" type="number" step="any" value="<?= h($old['omega_score']) ?>" required></div>
         </div>
       </fieldset>

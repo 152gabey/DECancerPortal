@@ -79,13 +79,16 @@ WHERE ct.is_cancer_free = 0
 --   (0)
 
 -- ------------------------------------------------------------
--- 2e. Integrity: age from date of birth equals stored age (MySQL only, should be 0)
+-- 2e. Integrity: dates for calculating age are present and valid (should be 0)
 -- ------------------------------------------------------------
-SELECT COUNT(*) AS age_mismatches
+SELECT COUNT(*) AS samples_with_invalid_age_dates
 FROM Samples s
-JOIN Patients p ON p.Patient_ID = s.Patient_ID
-WHERE TIMESTAMPDIFF(YEAR, p.Date_of_Birth, s.Collection_Date) <> s.Age_At_Collection;
--- Expected: age_mismatches = 0
+LEFT JOIN Patients p ON p.Patient_ID = s.Patient_ID
+WHERE s.Collection_Date IS NULL
+   OR p.Patient_ID IS NULL
+   OR p.Date_of_Birth IS NULL
+   OR s.Collection_Date < p.Date_of_Birth;
+-- Expected: samples_with_invalid_age_dates = 0
 
 -- ------------------------------------------------------------
 -- 2f. Integrity: diagnosis samples belong to the same patient (should return no rows)
@@ -152,7 +155,7 @@ SELECT
   pa.lastName,
   rt.race_name as race,
   st.sex_name as sex,
-  s.age_at_collection as age,
+  TIMESTAMPDIFF(YEAR, pa.Date_of_Birth, s.Collection_Date) as age,
   s.mutation_gene as mutated_DNA,
   c.cancer_name as predicted_cancer,
   ps.probability as likelihood,
@@ -191,7 +194,8 @@ ORDER BY m.Biomarker_ID;
 -- ------------------------------------------------------------
 -- 8. Model input: Race, Sex, Omega score and Age of the same sample
 -- ------------------------------------------------------------
-SELECT p.Race_Type_ID AS Race, p.Sex_Type_ID AS Sex, s.Omega_Score AS omega_score, s.Age_At_Collection AS age
+SELECT p.Race_Type_ID AS Race, p.Sex_Type_ID AS Sex, s.Omega_Score AS omega_score,
+       TIMESTAMPDIFF(YEAR, p.Date_of_Birth, s.Collection_Date) AS age
 FROM Samples s
 JOIN Patients p ON p.Patient_ID = s.Patient_ID
 WHERE s.Sample_Code = 'CRC 456 PLS 1';
@@ -373,24 +377,24 @@ ROLLBACK;
 -- ------------------------------------------------------------
 
 -- a) Duplicate sample code -> ERROR 1062 (Duplicate entry)
-INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Age_At_Collection, Omega_Score)
-VALUES ('CRC 455 PLS 1', 1, 2, 60, 1.0);
+INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Omega_Score)
+VALUES ('CRC 455 PLS 1', 1, 2, '2020-01-01', 1.0);
 
 -- b) Sample for a patient that does not exist -> ERROR 1452 (foreign key)
-INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Age_At_Collection, Omega_Score)
-VALUES ('TEST-001', 999999, 2, 50, 1.0);
+INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Omega_Score)
+VALUES ('TEST-001', 999999, 2, '2020-01-01', 1.0);
 
 -- c) Probability above 1 -> ERROR 3819 (check constraint chk_pred_prob)
 INSERT INTO Predictions (Sample_ID, Pancancer_Probability, Prediction_Result, Model_Version)
 VALUES (1, 1.5, 'cancer', 'test');
 
--- d) Age outside 0-120 -> ERROR 3819 (check constraint chk_samples_age)
-INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Age_At_Collection, Omega_Score)
-VALUES ('TEST-002', 1, 2, 200, 1.0);
+-- d) Missing collection date -> ERROR 1048 (NOT NULL constraint)
+INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Omega_Score)
+VALUES ('TEST-002', 1, 2, NULL, 1.0);
 
 -- e) Allele frequency above 100 -> ERROR 3819 (check constraint chk_samples_maf)
-INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Age_At_Collection, Omega_Score, Mutant_Allele_Frequency)
-VALUES ('TEST-003', 1, 2, 50, 1.0, 150);
+INSERT INTO Samples (Sample_Code, Patient_ID, Uploaded_By, Collection_Date, Omega_Score, Mutant_Allele_Frequency)
+VALUES ('TEST-003', 1, 2, '2020-01-01', 1.0, 150);
 
 -- f) Invalid sex lookup ID -> foreign-key violation
 INSERT INTO Patients (FirstName, LastName, Date_of_Birth, Sex_Type_ID, Race_Type_ID)
@@ -402,3 +406,7 @@ DELETE FROM Patients WHERE Patient_ID = 1;
 -- h) Duplicate username -> ERROR 1062
 INSERT INTO Users (Username, Email, Password_Hash, FirstName, LastName, Role)
 VALUES ('researcher1', 'other@decancer.demo', 'x', 'Test', 'User', 'researcher');
+
+-- i) Missing patient date of birth -> ERROR 1364 (NOT NULL constraint)
+INSERT INTO Patients (FirstName, LastName, Sex_Type_ID, Race_Type_ID)
+VALUES ('Test', 'No DOB', 1, 1);
