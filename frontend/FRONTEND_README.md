@@ -51,6 +51,7 @@ These are throwaway passwords for local test copies of the database. Don't reuse
 | **Predictions** (`predict.php`) | Run the FastAPI model on an already saved sample by entering its `Sample_ID` or using a direct link from a patient or upload result. Review scores, see the patient's sample details, and submit feedback. | Real. Requires the FastAPI service and configured model files. |
 | **Biomarkers** (`biomarkers.php`) | Search the 39 proteins and compare average levels by diagnosis. Purple shading marks cancer averages more than 1.5 times the cancer-free average; select a protein to chart it on the dashboard. | Real |
 | **Trends** (`trends.php`) (researchers and admins) | Reserved for trends over time and between cancer types. Oncologists do not have access. | Placeholder |
+| **Training** (`training.php`) (researchers and admins) | Explains classifier, parameter, augmentation and feature-selection choices with reported comparisons and current test settings. | Precomputed selection summaries |
 | **Model performance** (`model.php`) | Select a cancer model to view its test-set ROC curve, confusion matrix, AUC, precision, recall, accuracy and F1 score, with a comparison table for all models. Training-set metrics are not shown. | Precomputed test results and figures |
 | **About** (`about.php`) | What a liquid biopsy is, what the model uses, how to use the portal and how to read a result. | Text |
 
