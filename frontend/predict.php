@@ -3,6 +3,7 @@ $pageTitle = 'Predictions';
 $activePage = 'predict';
 require __DIR__ . '/includes/auth.php';
 require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/audit.php';
 
 date_default_timezone_set('Australia/Sydney');
 
@@ -118,10 +119,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($predictionId === false || $predictionId < 1) {
                     throw new RuntimeException('The prediction service returned no valid Prediction_ID.');
                 }
+                audit_log($db, 'run_prediction', 'prediction', $predictionId);
                 $_SESSION['prediction_flash'] = $predictionResult;
                 header('Location: predict.php?sample_id=' . $sampleId . '&prediction_id=' . $predictionId);
                 exit;
             } catch (RuntimeException $error) {
+                audit_log($db, 'run_prediction', 'sample', $sampleId, 'failure');
                 $errors[] = $error->getMessage();
             }
         }
@@ -174,6 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $suggestedCancerId,
                         $comment !== '' ? $comment : null,
                     ]);
+                    audit_log($db, 'submit_feedback', 'prediction', $predictionId);
                     $_SESSION['feedback_flash'] = 'Thank you. Your feedback has been saved.';
                     header('Location: predict.php?sample_id=' . (int) $predictionResult['sample_id']
                         . '&prediction_id=' . $predictionId);

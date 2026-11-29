@@ -63,7 +63,7 @@ foreach ($samples as $s) {
     }
 }
 
-// 4. Latest prediction on any of their samples
+// 4a. Latest prediction on any of their samples
 $stmt = $db->prepare('SELECT pr.Prediction_ID, pr.Date, pr.Pancancer_Probability, pr.Prediction_Result, pr.Model_Version,
         s.Sample_ID, s.Sample_Code
     FROM Predictions pr
@@ -80,6 +80,19 @@ if ($prediction) {
         WHERE ps.Prediction_ID = ? ORDER BY ps.Probability DESC LIMIT 1');
     $stmt->execute([$prediction['Prediction_ID']]);
     $topOrgan = $stmt->fetch();
+}
+
+// 4b. Feedback people have given on that prediction
+$feedback = [];
+if ($prediction) {
+    $stmt = $db->prepare('SELECT f.Feedback_Type, f.Feedback_Comment, f.Created_Date, u.FirstName, u.LastName, ct.Cancer_Name AS Suggested
+        FROM Prediction_Feedback f
+        JOIN Users u ON u.User_ID = f.User_ID
+        LEFT JOIN Cancer_Types ct ON ct.Cancer_ID = f.Suggested_Cancer_ID
+        WHERE f.Prediction_ID = ?
+        ORDER BY f.Created_Date DESC');
+    $stmt->execute([$prediction['Prediction_ID']]);
+    $feedback = $stmt->fetchAll();
 }
 
 // 5. Biomarker values for the chosen sample, next to the average of cancer-free patients
@@ -178,6 +191,20 @@ include __DIR__ . '/includes/header.php';
                 <div><dt>Predicted</dt><dd><?= h(date('j M Y, H:i', strtotime($prediction['Date']))) ?></dd></div>
                 <div><dt>Model version</dt><dd><?= h($prediction['Model_Version']) ?></dd></div>
               </dl>
+              
+              <h3>Feedback</h3>
+              <?php if (!$feedback): ?>
+                <p class="muted-text small">No feedback has been given on this prediction yet. Use &ldquo;Run again&rdquo; above; feedback can be sent from the result page.</p>
+              <?php endif; ?>
+              <?php foreach ($feedback as $f): ?>
+                <?php $fClass = ['correct' => 'low', 'incorrect' => 'high', 'unsure' => 'neutral'][$f['Feedback_Type']] ?? 'neutral'; ?>
+                <p>
+                  <span class="pill <?= $fClass ?>"><?= h(ucfirst($f['Feedback_Type'])) ?></span>
+                  <small><?= h($f['FirstName'] . ' ' . $f['LastName']) ?> &middot; <?= h(date('j M Y, H:i', strtotime($f['Created_Date']))) ?></small><br>
+                  <?php if ($f['Suggested']): ?><small>Suggested cancer: <?= h($f['Suggested']) ?></small><br><?php endif; ?>
+                  <?php if ($f['Feedback_Comment']): ?><span><?= h($f['Feedback_Comment']) ?></span><?php endif; ?>
+                </p>
+              <?php endforeach; ?>
             <?php else: ?>
               <p class="muted-text">No prediction has been run for this patient yet.</p>
             <?php endif; ?>
