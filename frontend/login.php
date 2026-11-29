@@ -3,7 +3,7 @@ session_start();
 require __DIR__ . '/includes/db.php';
 
 // Roles that are allowed to sign in. Patients are not on this list.
-$allowedRoles = ['oncologist', 'researcher', 'admin']; /* check with group - are we giving admin access to webpage?*/
+$allowedRoles = ['oncologist', 'researcher', 'admin'];
 
 $error = false;
 
