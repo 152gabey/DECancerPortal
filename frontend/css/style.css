@@ -375,7 +375,7 @@ main, .main, .col { grid-template-columns: minmax(0, 1fr); }   /* let the single
 .login-card { display: grid; grid-template-columns: 1fr 1fr; width: 100%; max-width: 980px; background: var(--shell); border-radius: 36px; padding: 16px; box-shadow: 0 24px 60px rgba(20, 19, 26, .08); }
 .login-art { position: relative; min-height: 540px; border-radius: 28px; overflow: hidden; padding: 1.5rem; background: radial-gradient(circle at 50% 45%, #FFFFFF 0%, var(--panel) 65%); }
 .login-art .brand { position: relative; z-index: 1; padding: 0; }
-.login-art .helix { height: 80%; top: 50%; }
+.login-art .helix { height: 75%; top: 45%; }
 .login-art-text { position: absolute; z-index: 1; left: 1.5rem; right: 1.5rem; bottom: 1.5rem; }
 .login-art-text h2 { font-size: 1.4rem; line-height: 1.25; margin-bottom: .35rem; }
 .login-art-text p { color: var(--muted); font-size: .9rem; }
