@@ -68,15 +68,30 @@ writes audit events.
 **Run second:** After `00_init_database_v1.sql`
 
 ### 02_test_data_v1.sql
-**Purpose:** Provides example queries and test operations
+**Purpose:** Provides a manual query gallery and examples of transactional and invalid-input operations.
 
 **What it does:**
 - Sample SELECT queries demonstrating data relationships
-- Useful for testing the database connection
-- Reference queries for common operations
-- Prediction query 6 returns 835 rows only after the optional `03_import_predictions.sql` demo data is loaded; with only the base data import, it returns no rows.
+- Read-only reference queries for common operations
+- A prediction/feedback transaction that rolls back
+- Invalid statements near the end that are expected to fail; run these one at a time
+- Prediction query 6 returns 835 rows in the clean optional demo import; with only the base import it returns no rows. Later model runs can change the live result count.
 
-**Run:** Optional, after `01_data_import_v1.sql` for testing
+**Use:** Optional, after `01_data_import_v1.sql`, when you want to inspect example queries interactively. This SQL file is not an assertion-based test runner; use `check_database.py` for repeatable PASS/FAIL checks.
+
+### check_database.py
+**Purpose:** Runs repeatable database integrity, reference-data, transaction, and constraint checks.
+
+The checker connects using the repository `.env` settings, refuses to run if
+`MYSQL_DATABASE` is not `decancer_portal`, and never initializes or truncates
+the database. It executes all read-only examples in sections 1–12 of
+`02_test_data_v1.sql`, checks the base cohort and relationships, then inserts
+temporary prediction/score/feedback rows and invalid test rows inside
+transactions that are rolled back.
+
+The account needs permission to read the schema and perform the tested inserts
+and deletes. A successful run ends with `All database checks passed. Test
+writes were rolled back.`
 
 ### 03_import_predictions.sql
 **Purpose:** Loads precomputed demo predictions and cancer-specific scores so the portal has prediction results to display without running the model.
@@ -94,7 +109,7 @@ writes audit events.
 3. Execute files in order:
    - `00_init_database_v1.sql` → Creates schema
    - `01_data_import_v1.sql` → Loads test data
-   - `02_test_data_v1.sql` → Runs test queries
+   - Optionally inspect `02_test_data_v1.sql` for manual query examples
    - `03_import_predictions.sql` → Optionally loads precomputed demo predictions; see the warning above
 
 ### Using Command Line
@@ -108,18 +123,30 @@ mysql -h 127.0.0.1 -u root -p < database/00_init_database_v1.sql
 # Import data
 mysql -h 127.0.0.1 -u root -p decancer_portal < database/01_data_import_v1.sql
 
-# Run test queries
-mysql -h 127.0.0.1 -u root -p decancer_portal < database/02_test_data_v1.sql
-```
-
-To load the optional demo predictions after the sample data:
-
-```bash
+# Optional demo predictions (skip if prediction/feedback records must be preserved)
 mysql -h 127.0.0.1 -u root -p decancer_portal < database/03_import_predictions.sql
 ```
 
-This replaces existing predictions and cascades deletion of their prediction
-scores and feedback. Do not run it if those records need to be preserved.
+Run the automated database checks after configuring `.env` and installing the
+Python requirements:
+
+```bash
+python database/check_database.py
+```
+
+The checker works with either base data or optional demo predictions. Counts
+for predictions, scores, feedback, and audit events are reported as live
+values because the application can add them. The expected imported cohort is
+1,803 patients, samples, diagnoses, and diagnosis/sample links, with 70,317
+biomarker measurements. Every imported sample must have exactly 39
+measurements; every imported seed patient must have a sample. Later portal
+records can increase table counts, so the checker uses minimum cohort counts
+and checks relationships rather than expecting an untouched database.
+
+`02_test_data_v1.sql` is a query gallery, not an automated test runner. Its
+section 14 contains statements that should fail; do not execute the whole file
+as a batch expecting a clean exit status. The checker runs those scenarios
+individually and verifies the resulting constraint errors.
 
 ### For Existing Databases
 
@@ -176,6 +203,28 @@ mysql -h 127.0.0.1 -u root -p decancer_portal < database/migrations/13_normalize
 - Lookup tables for categorical data (Sex, Race) for data normalization
 - Cascade/set null options on foreign keys for data consistency
 - RESTRICT on lookup table foreign keys prevents accidental deletion of reference data
+
+### Normalization and current scope
+
+The current 14-table schema is designed to satisfy 1NF, 2NF, and 3NF for the
+portal features it implements:
+
+- **1NF:** Fields contain scalar values. Repeating biomarker readings and
+  prediction scores are rows in `Biomarker_Measurements` and
+  `Prediction_Scores`, rather than repeating columns on their parent records.
+- **2NF:** In tables with composite keys, non-key fields depend on the complete
+  key. For example, a measurement `Value` depends on both `Sample_ID` and
+  `Biomarker_ID`; a prediction `Probability` depends on both `Prediction_ID`
+  and `Cancer_ID`.
+- **3NF:** Descriptive lookup values live in their own tables, so patient rows
+  store sex/race IDs and prediction scores store cancer IDs. Sample age is
+  derived from birth and collection dates instead of duplicating a value that
+  could become inconsistent. Staff accounts are separate from patient
+  clinical records.
+
+The composite primary keys on the link tables and foreign-key relationships
+are listed above. The automated checker verifies the reference data, seed
+relationships, and key integrity rules against the live database.
 
 ## Python Integration
 

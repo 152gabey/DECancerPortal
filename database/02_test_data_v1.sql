@@ -23,7 +23,7 @@ UNION ALL SELECT 'Predictions', COUNT(*) FROM Predictions
 UNION ALL SELECT 'Prediction_Scores', COUNT(*) FROM Prediction_Scores
 UNION ALL SELECT 'Prediction_Feedback', COUNT(*) FROM Prediction_Feedback
 UNION ALL SELECT 'Audit_Log', COUNT(*) FROM Audit_Log;
--- Expected (14 rows, Audit_Log is 0 before application events are logged):
+-- Expected for the clean seed import before optional predictions or app activity:
 --   ('Sex_Types', 3)
 --   ('Race_Types', 8)
 --   ('Cancer_Types', 9)
@@ -50,13 +50,15 @@ HAVING COUNT(m.Biomarker_ID) <> 39;
 -- Expected: no rows
 
 -- ------------------------------------------------------------
--- 2b. Integrity: every patient has a sample (should return no rows)
+-- 2b. Integrity: every imported seed patient has a sample (should return no rows)
+-- The portal allows a newly created patient to exist before a sample is added.
 -- ------------------------------------------------------------
 SELECT p.Patient_ID, p.FirstName, p.LastName
 FROM Patients p
 LEFT JOIN Samples s ON s.Patient_ID = p.Patient_ID
-WHERE s.Sample_ID IS NULL;
--- Expected: no rows
+WHERE s.Sample_ID IS NULL
+  AND p.Patient_ID BETWEEN 1 AND 1803;
+-- Expected for the imported seed cohort: no rows
 
 -- ------------------------------------------------------------
 -- 2c. Integrity: cancer-free patients have no stage or treatment (should be 0)
@@ -178,9 +180,10 @@ JOIN Sex_Types st ON pa.sex_type_id = st.sex_type_id
 JOIN Cancer_types c ON c.cancer_id = ps.cancer_id
 ORDER BY likelihood DESC
 ;
--- Expected after importing 03_import_predictions.sql: 835 rows, first:
+-- Expected after importing 03_import_predictions.sql: 835 demo rows, first:
 -- ('PANCA 1025 PLS 1', 'Xavier', 'Mans', 'Caucasian', 'Male',  79, 'KRAS', 'Pancreas', 0.8833333333333333, 'CA 15-3', 0.13842009219631207)
--- Expected after importing only 01_data_import_v1.sql: no rows (no predictions yet).
+-- With only 01_data_import_v1.sql, this query returns no rows. Later model runs
+-- can add prediction rows, so 835 is the demo-import baseline rather than a live invariant.
 
 -- ------------------------------------------------------------
 -- 7. Model input: the 39 protein values of one sample, in model order

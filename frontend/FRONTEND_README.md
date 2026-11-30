@@ -52,7 +52,7 @@ These are throwaway passwords for local test copies of the database. Don't reuse
 | **Bulk upload** (`upload_sample.php`) | Saves up to 200 samples for one patient from a TSV file, with optional mutation columns. A template can be downloaded. | Researchers & Oncologists | Real |
 | **Predictions** (`predict.php`) | Runs the FastAPI model on a saved sample, shows the scores and lets you give feedback. | Researchers & Oncologists | Real. Needs the FastAPI service and the model files. |
 | **Biomarkers** (`biomarkers.php`) | Search the 39 proteins as you type and compare average levels by diagnosis. Purple shading marks cancer averages more than 1.5 times the cancer-free average. | Researchers & Oncologists | Real |
-| **Trends** (`trends.php`) | Tick genes to see how many samples carry a mutation in each, as a chart and a table split by diagnosis. | Researchers only | Real |
+| **Trends** (`trends.php`) | Tick genes to see how many samples carry a mutation in each, as a chart and a table split by diagnosis. | Researchers & Admins | Real |
 | **Training** (`training.php`) | Explains the classifier, parameter, feature-selection choices with reported comparisons. | Researchers only | Precomputed summaries |
 | **Model performance** (`model.php`) | ROC curve, confusion matrix, AUC, precision, recall, accuracy and F1 for each model, with a comparison table. Test-set results only. | Researchers & Oncologists | Precomputed test results and figures |
 | **About** (`about.php`) | What a liquid biopsy is, what the model uses, how to use the portal and how to read a result. | Researchers & Oncologists | Text |
@@ -95,11 +95,12 @@ The model supports the **Female** and **Male** sex categories. A patient saved w
 
 ### Explore trends and results
 
-- **Trends** (researchers): tick genes and press **Update chart**. A sample linked to more than one diagnosis is counted under each, so the diagnosis columns can add up to more than the Total column. Samples with no linked diagnosis appear as "No diagnosis". *A mutation does not mean cancer: some cancer-free samples carry mutations too.*
+- **Trends** (researchers and admins): tick genes and press **Update chart**. A sample linked to more than one diagnosis is counted under each, so diagnosis columns can add up to more than the unique sample total. Samples with no linked diagnosis appear as "No diagnosis". *A mutation does not mean cancer: some cancer-free samples carry mutations too.*
 - **Model performance** shows precomputed test-set metrics and figures; they are not calculated from the patient currently open.
 - **Biomarkers** lets you search the protein and compare average levels by diagnosis.
-- **Trends** is currently a placeholder, and is available to researchers only.
+- **Trends** reads mutation genes from saved samples and groups them by linked diagnosis. A sample linked to multiple diagnoses is counted in each diagnosis group, so diagnosis totals can exceed the unique sample total. It is available to researchers and admins.
 - Predictions are research estimates, not diagnoses. This is a university demonstration project and must not be used for real medical decisions. Do not enter real patient information.
+- The model results are precomputed on a held-out split of the CancerSEEK source cohort. Some cancer-specific test groups are small, and the portal's synthetic patient records are not the held-out evaluation cohort. The displayed results do not establish clinical reliability or performance on new populations; there is no external validation shown here.
 
 
 ## 5. Quick checks and troubleshooting
@@ -121,7 +122,8 @@ The model supports the **Female** and **Male** sex categories. A patient saved w
 | The API reports invalid sample data | Check that all 39 measurements were saved and that the patient's race and sex values are supported by the model. |
 | MySQL or model service is unavailable | Check that MySQL is running and that the `.env` database settings and `MODEL_PATH` are correct. |
 | The single-sample CSV is rejected | Save it as a plain comma-separated `.csv`, starting with the line `Biomarker,Value`, with one biomarker per row and a number in every Value cell. A line above the header (for example a table name added by Numbers) breaks it. |
-| A photo is rejected | Use a JPEG, PNG or WebP image of up to 2 MB and 6000 by 6000 pixels. | | Mutant allele frequency is rejected | Enter a percentage between 0 and 100. |
+| A photo is rejected | Use a JPEG, PNG or WebP image of up to 2 MB and 6000 by 6000 pixels. |
+| Mutant allele frequency is rejected | Enter a percentage between 0 and 100. |
 
 ## 6. Known limitations
 

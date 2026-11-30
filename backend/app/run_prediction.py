@@ -1,3 +1,5 @@
+"""Load a saved sample, prepare model features, predict, and save the results."""
+
 import os
 import pickle
 from dataclasses import dataclass
@@ -7,6 +9,7 @@ import mysql.connector
 from dotenv import load_dotenv
 import src.cancerseek.constants as cs
 load_dotenv()
+
 
 @dataclass(frozen=True)
 class DatabaseSettings:
@@ -26,6 +29,8 @@ class PredictionSettings:
     cancer_types: list = None
     def __post_init__(self):
         if self.cancer_types is None:
+            # Keep this order aligned with the model artifacts and cancer IDs.
+            # The pan-cancer model is included after the eight cancer-specific models.
             object.__setattr__(self, "cancer_types", [
                 cs.CancerType.BREAST,
                 cs.CancerType.COLORECTUM,
@@ -40,6 +45,7 @@ class PredictionSettings:
 
 db_settings = DatabaseSettings()
 settings = PredictionSettings()
+# These IDs must match the Cancer_Types rows inserted by the database seed.
 CANCER_TYPE_TO_ID = {
     cs.CancerType.BREAST: 2,
     cs.CancerType.COLORECTUM: 3,
@@ -73,6 +79,7 @@ def model_directory(cancer_name: str) -> Path:
     if not model_root.is_absolute():
         # Relative model paths are based at the repository root, not backend/app.
         model_root = Path(__file__).resolve().parents[2] / model_root
+    # This mirrors the Results/test/<cancer>/cancer-healthy/fullModel_all layout.
     return model_root / cancer_name / "cancer-healthy" / "fullModel_all"
 
 @lru_cache(maxsize=9)
@@ -82,6 +89,7 @@ def load_model(cancer_type: cs.CancerType):
     model_path = model_directory(cancer_name) / f"{settings.model_name}Model.pkl"
     if not model_path.is_file():
         raise FileNotFoundError(f"Model file not found: {model_path}")
+    # Pickle files can execute code when loaded; only load trusted project artifacts.
     with model_path.open("rb") as handle:
         return pickle.load(handle)
 
@@ -89,6 +97,8 @@ def get_sample_inputs(connection, sample_id: int) -> list[float]:
     """Fetch a sample's 43 model features in training order."""
     cursor = connection.cursor()
     try:
+        # Biomarker_ID is the model's fixed protein order, so never rely on
+        # database row insertion order when assembling the feature vector.
         cursor.execute(
             """SELECT b.Biomarker_ID, m.Value
                FROM Biomarker_Measurements m
@@ -110,10 +120,14 @@ def get_sample_inputs(connection, sample_id: int) -> list[float]:
             (sample_id,),
         )
         demographics = cursor.fetchone()
+        # Missing records or a partial/reordered panel cannot safely be passed
+        # to a model trained on exactly 39 proteins.
         if not demographics or len(proteins) != 39:
             return []
         if [int(row[0]) for row in proteins] != list(range(1, 40)):
             return []
+        # These category positions match the ordinal encoders used in training.
+        # Sex 'Other' is recordable in the portal but unsupported by this model.
         race_order = [
             "Asian", "Black", "Black/Hispanic", "Caucasian",
             "Caucasian/Hispanic", "Hispanic", "Other", "Unknown",
@@ -123,6 +137,8 @@ def get_sample_inputs(connection, sample_id: int) -> list[float]:
             race_code = race_order.index(demographics[0])
             sex_code = sex_order.index(demographics[1])
         except ValueError:
+            # An unsupported category makes the whole feature vector invalid;
+            # the caller converts this empty result into InvalidSampleError.
             return []
         # Match Data.data_preprocess(): proteins, omega, age, race, sex.
         return [float(row[1]) for row in proteins] + [
@@ -140,16 +156,21 @@ def predict_one_model(cancer_type: cs.CancerType, features: list[float]) -> dict
     probabilities = model.predict_proba([features])[0]
     classes = list(model.classes_)
     try:
+        # Training labels are 1 = cancer (positive) and 0 = cancer-free (negative).
+        # Find those probability columns by label; their positions are not assumed.
         positive_index = classes.index(1)
         negative_index = classes.index(0)
     except ValueError as error:
         raise ValueError(f"{cancer_type.value} model must have classes 0 and 1") from error
     feature_importance = model.named_steps["classifier"].feature_importances_
+    # The first 39 inputs are proteins; omega, age, race, and sex follow them.
+    # The portal's “highest protein influence” field only considers those proteins.
     protein_importance = feature_importance[:39]
     probability = float(probabilities[positive_index])
     return {
         "cancer_id": CANCER_TYPE_TO_ID[cancer_type],
         "probability": probability,
+        # Resolve a tie as cancer-free, matching the classifier's binary decision rule.
         "prediction_result": "cancer" if probability > float(probabilities[negative_index]) else "cancer-free",
         "highest_protein_influence": float(max(protein_importance)),
         # The schema's Biomarker_ID is one-based; argmax returns a zero-based index.
@@ -160,6 +181,10 @@ def save_prediction_outputs(connection, sample_id: int, outputs: list[dict]) -> 
     """Save an overall result and per-cancer scores in one transaction."""
     if not outputs:
         raise ValueError("Cannot save an empty set of model outputs")
+    # Predictions stores the dedicated pan-cancer probability and one overall
+    # label; Prediction_Scores stores the eight cancer-specific probabilities.
+    # The overall label uses the output with the largest cancer probability
+    # across all configured models, including the pan-cancer model.
     best = max(outputs, key=lambda item: item["probability"])
     pancancer_rows = [item for item in outputs if item["cancer_id"] == 10]
     pancancer = pancancer_rows[0] if pancancer_rows else best
@@ -181,6 +206,7 @@ def save_prediction_outputs(connection, sample_id: int, outputs: list[dict]) -> 
         )
         prediction_id = int(cursor.lastrowid)
         for item in outputs:
+            # The pancancer score already has its own Predictions column.
             if item["cancer_id"] == 10:
                 continue
             cursor.execute(
@@ -188,6 +214,7 @@ def save_prediction_outputs(connection, sample_id: int, outputs: list[dict]) -> 
                    VALUES (%s, %s, %s)""",
                 (prediction_id, item["cancer_id"], item["probability"]),
             )
+        # Keep the overall result and all cancer-specific scores atomic.
         connection.commit()
         return prediction_id
     except Exception:
@@ -201,6 +228,8 @@ def run_prediction(sample_id: int) -> dict:
     connection = create_connection()
     cursor = connection.cursor()
     try:
+        # Distinguish a nonexistent ID (404 at the API layer) from an existing
+        # but incomplete sample (validation error after feature loading).
         cursor.execute(
             "SELECT Sample_ID FROM Samples WHERE Sample_ID = %s",
             (sample_id,),
@@ -216,13 +245,19 @@ def run_prediction(sample_id: int) -> dict:
         raise InvalidSampleError(
             "Sample must have all 39 biomarkers and model-supported race/sex values"
         )
+    # Release the first DB connection before model inference; prediction may
+    # load several model files and does not need a live transaction.
     outputs = [predict_one_model(cancer_type, features) for cancer_type in settings.cancer_types]
     cancer_outputs = [item for item in outputs if item["cancer_id"] != 10]
     pancancer_outputs = [item for item in outputs if item["cancer_id"] == 10]
     if not cancer_outputs:
         raise ValueError("No cancer-specific models are configured")
+    # Cancer localization compares the eight cancer-specific scores only.
     highest_cancer = max(cancer_outputs, key=lambda item: item["probability"])
+    # The overall binary label follows whichever configured model has the
+    # highest cancer probability; this may be a cancer-specific or pan-cancer model.
     best = max(outputs, key=lambda item: item["probability"])
+    # These named values are returned to FastAPI/PHP for the prediction page.
     prediction = {
         "sample_id": sample_id,
         "cancer_scores": {
@@ -243,6 +278,8 @@ def run_prediction(sample_id: int) -> dict:
         "pancancer_probability": pancancer_outputs[0]["probability"] if pancancer_outputs else best["probability"],
         "model_outputs": outputs,
     }
+    # Save only after all models succeeded, using a fresh connection for the
+    # short write transaction. A model failure therefore creates no partial row.
     connection = create_connection()
     try:
         prediction["prediction_id"] = save_prediction_outputs(connection, sample_id, outputs)

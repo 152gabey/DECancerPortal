@@ -48,13 +48,14 @@ function requestPrediction(int $sampleId): array
     return $decoded;
 }
 
-// Load cancer types for the optional feedback form.
+// Load the allowed cancer IDs once so feedback cannot submit an arbitrary ID.
 $db = getDb();
 $cancerOptions = $db->query(
     'SELECT Cancer_ID, Cancer_Name FROM Cancer_Types ORDER BY Cancer_ID'
 )->fetchAll();
 
 if (($_GET['new'] ?? '') === '1') {
+    // Clear the previous result and notices before starting a new prediction.
     unset(
         $_SESSION['current_prediction'],
         $_SESSION['prediction_flash'],
@@ -76,7 +77,7 @@ $old = [
     'feedback_comment' => '',
 ];
 
-// Restore the latest result and one-time notices after prediction or feedback.
+// POST handlers redirect back here, so restore their one-time result/message from the session.
 $errors = [];
 $sampleSavedNotice = $_SESSION['sample_saved_flash'] ?? null;
 $predictionResult = $_SESSION['prediction_flash'] ?? null;
@@ -97,7 +98,7 @@ if ($predictionResult !== null) {
 $feedbackNotice = $_SESSION['feedback_flash'] ?? null;
 unset($_SESSION['prediction_flash'], $_SESSION['sample_saved_flash'], $_SESSION['feedback_flash']);
 
-// Dispatch each submitted action only after checking the session CSRF token.
+// Both forms post here. Validate the session token before processing either action.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($old as $key => $unused) {
         if (isset($_POST[$key]) && is_string($_POST[$key])) {
@@ -108,12 +109,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
         $errors[] = 'Your session has expired. Please try again.';
     } elseif (($_POST['action'] ?? '') === 'run_saved') {
+        // The API loads feature values from MySQL; this form submits only a saved Sample_ID.
         $sampleId = filter_var($old['sample_id'], FILTER_VALIDATE_INT);
         if ($sampleId === false || $sampleId < 1) {
             $errors[] = 'Enter a valid positive Sample_ID.';
         } else {
             try {
-                // Request a prediction from the model API and redirect to the same page with its Prediction ID in the query string.
+                // Redirect after prediction (POST/Redirect/GET) to avoid resubmitting when the result page is refreshed.
                 $predictionResult = requestPrediction($sampleId);
                 $predictionId = filter_var($predictionResult['prediction_id'] ?? false, FILTER_VALIDATE_INT);
                 if ($predictionId === false || $predictionId < 1) {
@@ -129,6 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif (($_POST['action'] ?? '') === 'submit_feedback') {
+        // Feedback must refer to the prediction currently restored for this session.
         $predictionId = filter_var($_POST['prediction_id'] ?? false, FILTER_VALIDATE_INT);
         $feedbackType = $old['feedback_type'];
         $suggestedCancerId = $old['suggested_cancer_id'] === ''
@@ -156,6 +159,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Feedback comments must be 2000 characters or fewer.';
         }
 
+        // The database unique key is the final guard against duplicate feedback, including concurrent requests.
         if (!$errors) {
             $existingFeedback = $db->prepare(
                 'SELECT Feedback_ID FROM Prediction_Feedback WHERE Prediction_ID = ? AND User_ID = ?'
@@ -165,6 +169,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $errors[] = 'You have already submitted feedback for this prediction.';
             } else {
                 try {
+                    // Store blank optional feedback as NULL.
                     $insertFeedback = $db->prepare(
                         'INSERT INTO Prediction_Feedback
                             (Prediction_ID, User_ID, Feedback_Type, Suggested_Cancer_ID, Feedback_Comment)
@@ -179,6 +184,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ]);
                     audit_log($db, 'submit_feedback', 'prediction', $predictionId);
                     $_SESSION['feedback_flash'] = 'Thank you. Your feedback has been saved.';
+                    // Redirect after saving so a page refresh does not resubmit the feedback.
                     header('Location: predict.php?sample_id=' . (int) $predictionResult['sample_id']
                         . '&prediction_id=' . $predictionId);
                     exit;
@@ -200,6 +206,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $selectedSample = null;
 $selectedSampleId = filter_var($old['sample_id'], FILTER_VALIDATE_INT);
 if ($selectedSampleId !== false && $selectedSampleId > 0) {
+    // Show the exact sample and its biomarker count before requesting a prediction.
     $sampleQuery = $db->prepare(
         'SELECT s.Sample_ID, s.Sample_Code, s.Collection_Date, p.Patient_ID,
                 p.FirstName, p.LastName, COUNT(m.Biomarker_ID) AS Biomarker_Count
@@ -217,7 +224,7 @@ if ($selectedSampleId !== false && $selectedSampleId > 0) {
 $feedbackSubmitted = false;
 $predictionPatientId = null;
 if ($predictionResult !== null) {
-    // Resolve the patient for the exact-sample details link and check for existing feedback.
+    // Link to the patient for this sample and hide feedback when this user already responded.
     $samplePatient = $db->prepare('SELECT Patient_ID FROM Samples WHERE Sample_ID = ?');
     $samplePatient->execute([(int) $predictionResult['sample_id']]);
     $patientId = $samplePatient->fetchColumn();
