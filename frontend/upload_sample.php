@@ -160,8 +160,8 @@ if ($patient && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             $frequency = $r['Mutant_Allele_Frequency'] ?? '';
-            if ($frequency !== '' && (!is_numeric($frequency) || (float) $frequency < 0)) {
-                $errors[] = "Line $line: Mutant_Allele_Frequency must be a number of 0 or more.";
+            if ($frequency !== '' && (!is_numeric($frequency) || (float) $frequency < 0 || (float) $frequency > 100)) {
+                $errors[] = "Line $line: Mutant_Allele_Frequency must be a percentage between 0 and 100.";
             }
             $otherMutation = false;
             foreach (['Mutation_Type', 'Protein_Change', 'Coding_Change', 'Genomic_Change', 'Chromosome', 'Mutant_Allele_Frequency'] as $column) {
