@@ -89,6 +89,7 @@ function biomarkerChart(array $levels, ?float $normalAvg, string $unit): string
     $max = 0;
     foreach ($levels as $r) { $max = max($max, (float) $r['Avg_Value']); }
     $ymax = niceCeiling($max);
+    $X0 = max(56, 22 + 8 * strlen(number_format($ymax)));   // leave room for wide y-axis numbers
     $slot = ($X1 - $X0) / max(1, count($levels));
     $bw = min(46, $slot * 0.6);
     $ys = fn(float $v) => $BASE - $v / $ymax * ($BASE - $TOP);

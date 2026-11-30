@@ -52,6 +52,41 @@ function parseBiomarkerCsv(array $file, array $biomarkers): array
             || array_map('intval', array_column($biomarkers, 'Biomarker_ID')) !== range(1, 39)) {
             throw new RuntimeException('The database biomarker list is incomplete or out of order.');
         }
+        // New layout: two columns (Biomarker, Value), one biomarker per row
+        if (strcasecmp($headers[0], 'Biomarker') === 0) {
+            if (count($headers) < 2 || strcasecmp($headers[1], 'Value') !== 0) {
+                throw new RuntimeException('The CSV must have two columns: Biomarker and Value.');
+            }
+            $byName = [];
+            while (($line = fgetcsv($handle, null, ',', '"', '')) !== false) {
+                $label = trim((string) ($line[0] ?? ''));
+                if ($label === '' && trim((string) ($line[1] ?? '')) === '') {
+                    continue;                       // skip blank lines
+                }
+                $label = $aliases[$label] ?? $label;   // accept "AFP (pg/ml)" or "AFP"
+                if (isset($byName[$label])) {
+                    throw new RuntimeException('The biomarker "' . $label . '" appears more than once in the CSV.');
+                }
+                $byName[$label] = trim((string) ($line[1] ?? ''));
+            }
+            if (array_diff($expectedNames, array_keys($byName)) || array_diff(array_keys($byName), $expectedNames)) {
+                throw new RuntimeException('The CSV must list each of the 39 biomarkers from the template exactly once.');
+            }
+            $values = [];
+            foreach ($biomarkers as $biomarker) {
+                $rawValue = $byName[(string) $biomarker['Name']];
+                if ($rawValue === '' || !is_numeric($rawValue)) {
+                    throw new RuntimeException('Enter a numeric value for every biomarker in the CSV.');
+                }
+                $value = (float) $rawValue;
+                if (!is_finite($value) || $value < 0) {
+                    throw new RuntimeException('Biomarker values must be finite numbers greater than or equal to zero.');
+                }
+                $values[(int) $biomarker['Biomarker_ID']] = $value;
+            }
+            return $values;
+        }
+
         if (count($headers) !== 39
             || count(array_unique($headers)) !== 39
             || array_diff($expectedNames, $headers)
@@ -126,16 +161,14 @@ if (isset($_GET['download_template'])) {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="biomarker_sample_template.csv"');
     $output = fopen('php://output', 'wb');
-    $headers = array_map(
-        static function ($biomarker): string {
-            $name = (string) $biomarker['Name'];
-            $unit = trim((string) $biomarker['Unit']);
-            return $unit === '' ? $name : $name . ' (' . $unit . ')';
-        },
-        $biomarkers
-    );
-    fputcsv($output, $headers, ',', '"', '');
-    fputcsv($output, array_fill(0, count($biomarkers), ''), ',', '"', '');
+    
+    // One biomarker per row: a name column and an empty Value column to fill in
+    fputcsv($output, ['Biomarker', 'Value'], ',', '"', '');
+    foreach ($biomarkers as $biomarker) {
+        $unit  = trim((string) $biomarker['Unit']);
+        $label = $unit === '' ? (string) $biomarker['Name'] : $biomarker['Name'] . ' (' . $unit . ')';
+        fputcsv($output, [$label, ''], ',', '"', '');
+    }
     fclose($output);
     exit;
 }
@@ -198,8 +231,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
     if ($old['mutant_allele_frequency'] !== ''
-        && (!is_numeric($old['mutant_allele_frequency']) || (float) $old['mutant_allele_frequency'] < 0)) {
-        $errors[] = 'Mutant allele frequency must be a number of 0 or more.';
+        && (!is_numeric($old['mutant_allele_frequency']) || (float) $old['mutant_allele_frequency'] < 0 || (float) $old['mutant_allele_frequency'] > 100)) {
+        $errors[] = 'Mutant allele frequency must be a percentage between 0 and 100.';
     }
     $mutationEntered = false;
     foreach (['mutation_type', 'protein_change', 'coding_change', 'genomic_change', 'chromosome', 'mutant_allele_frequency'] as $field) {
@@ -373,14 +406,14 @@ include __DIR__ . '/includes/header.php';
         <div class="field"><label for="coding_change">Coding change</label><input id="coding_change" name="coding_change" type="text" maxlength="50" value="<?= h($old['coding_change']) ?>" placeholder="c.523C>T"></div>
         <div class="field"><label for="genomic_change">Genomic change</label><input id="genomic_change" name="genomic_change" type="text" maxlength="100" value="<?= h($old['genomic_change']) ?>"></div>
         <div class="field"><label for="chromosome">Chromosome</label><input id="chromosome" name="chromosome" type="text" maxlength="5" value="<?= h($old['chromosome']) ?>" placeholder="17"></div>
-        <div class="field"><label for="mutant_allele_frequency">Mutant allele frequency</label><input id="mutant_allele_frequency" name="mutant_allele_frequency" type="number" step="any" min="0" value="<?= h($old['mutant_allele_frequency']) ?>"></div>
+        <div class="field"><label for="mutant_allele_frequency">Mutant allele frequency (%)</label><input id="mutant_allele_frequency" name="mutant_allele_frequency" type="number" step="any" min="0" max="100" value="<?= h($old['mutant_allele_frequency']) ?>"></div>
       </div>
     </fieldset>
 
     <div class="upload">
       <div>
         <strong>Optional single-sample CSV</strong>
-        <small>Include one row with all 39 biomarker values. Sample metadata is entered above.</small>
+        <small>Fill in the Value column for all 39 biomarkers, one per row. Sample metadata is entered above.</small>
         <a class="text-link" href="samples.php?download_template=1">Download CSV template</a>
       </div>
       <input type="file" name="biomarker_file" accept=".csv,text/csv" aria-label="Upload biomarker CSV">
